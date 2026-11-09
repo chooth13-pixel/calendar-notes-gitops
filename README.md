@@ -1,0 +1,58 @@
+# reminder-manifest
+
+How the web app runs. It holds the cluster's desired state (GitOps).
+
+## Build-time choices
+- Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
+- Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.0.
+- Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37. The local image registry runs as a separate container linked to it. The addresses for the real app and the test stack are set when the cluster is created.
+- Registry: a container named `reminder-registry`, at `localhost:5001`. Rebuilding the cluster loses its link to the registry, so repeat the link steps below after every rebuild.
+- Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`. Set in `cluster/kind-config.yaml`.
+- Sync agent: Flux 2.10.0.
+- Pipeline: a plain local script in this repo.
+
+## Setup
+Run these from the root of this repo.
+
+### 1. Create the cluster
+```sh
+kind create cluster --config cluster/kind-config.yaml
+```
+Reference: https://kind.sigs.k8s.io/docs/user/configuration/
+
+### 2. Create the image registry
+```sh
+docker run -d --restart=always -p 127.0.0.1:5001:5000 --name reminder-registry registry:3
+```
+Reference: https://hub.docker.com/_/registry
+
+### 3. Link the registry to the cluster
+Repeat this step after every cluster rebuild.
+
+Connect the registry to the kind network:
+```sh
+docker network connect kind reminder-registry
+```
+
+Create the folder that tells the cluster where the registry is:
+```sh
+docker exec reminder-control-plane mkdir -p /etc/containerd/certs.d/localhost:5001
+```
+
+Add the registry's address to it:
+```sh
+docker exec reminder-control-plane sh -c 'echo "[host.\"http://reminder-registry:5000\"]" > /etc/containerd/certs.d/localhost:5001/hosts.toml'
+```
+
+### 4. Check the registry
+From this machine:
+```sh
+curl -s http://localhost:5001/v2/
+```
+
+From inside the cluster:
+```sh
+docker exec reminder-control-plane curl -s http://reminder-registry:5000/v2/
+```
+
+Both checks should print `{}`, which means the registry is up and reachable.
