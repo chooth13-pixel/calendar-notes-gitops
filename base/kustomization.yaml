@@ -1,0 +1,6 @@
+# The shared description of the web app. Stacks build on it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml

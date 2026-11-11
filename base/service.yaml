@@ -1,0 +1,16 @@
+# Opens the web app on a fixed port of the cluster node.
+# Each stack sets its own nodePort, which decides its address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: reminder-web
+  labels:
+    app.kubernetes.io/name: reminder-web
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: reminder-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

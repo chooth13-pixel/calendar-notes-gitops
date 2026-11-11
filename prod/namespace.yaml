@@ -1,0 +1,5 @@
+# The area of the cluster that holds the real stack.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: reminder

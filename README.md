@@ -56,3 +56,26 @@ docker exec reminder-control-plane curl -s http://reminder-registry:5000/v2/
 ```
 
 Both checks should print `{}`, which means the registry is up and reachable.
+
+## Desired state
+The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
+
+- `base/`: the shared description of the web app (a Deployment and a Service).
+- `prod/`: the real stack. It builds on `base/` and sets three things: the `reminder` namespace, the one exact web version, and node port 30080, which is `localhost:8080`.
+
+The web version is pinned in `prod/kustomization.yaml`, under `images`. It is always an exact version, never `latest`.
+
+### Check the desired state
+Print the full desired state:
+```sh
+kubectl kustomize prod
+```
+
+Ask the cluster whether it is valid, without changing anything:
+```sh
+kubectl apply --dry-run=client -k prod
+```
+
+Each line of the output should end with `(dry run)`, with no errors.
+
+Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/
