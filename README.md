@@ -57,6 +57,28 @@ docker exec reminder-control-plane curl -s http://reminder-registry:5000/v2/
 
 Both checks should print `{}`, which means the registry is up and reachable.
 
+### 5. Install the sync agent
+Flux is the sync agent. It keeps the cluster matching the desired state. This step only installs it, so it follows nothing yet.
+
+Check that the cluster is ready for Flux:
+```sh
+flux check --pre
+```
+
+Install Flux at the pinned version:
+```sh
+flux install --version=v2.10.0
+```
+
+Check that it runs:
+```sh
+flux check
+```
+
+The last check should end with `✔ all checks passed`.
+
+Reference: https://fluxcd.io/flux/installation/
+
 ## Desired state
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
