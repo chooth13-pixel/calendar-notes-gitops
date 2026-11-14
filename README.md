@@ -58,7 +58,7 @@ docker exec reminder-control-plane curl -s http://reminder-registry:5000/v2/
 Both checks should print `{}`, which means the registry is up and reachable.
 
 ### 5. Install the sync agent
-Flux is the sync agent. It keeps the cluster matching the desired state. This step only installs it, so it follows nothing yet.
+Flux is the sync agent. It keeps the cluster matching the desired state. This step only installs it. Step 6 tells it what to follow.
 
 Check that the cluster is ready for Flux:
 ```sh
@@ -79,11 +79,36 @@ The last check should end with `✔ all checks passed`.
 
 Reference: https://fluxcd.io/flux/installation/
 
+### 6. Point the sync agent at the desired state
+Flux reads the promoted desired state as a package in the local registry, named `reminder-manifest:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it.
+
+Publish the desired state as the promoted package:
+```sh
+flux push artifact oci://localhost:5001/reminder-manifest:promoted --path=. --source=reminder-manifest --revision="$(git rev-parse --short HEAD)"
+```
+
+Tell Flux to follow it:
+```sh
+kubectl apply -f sync/
+```
+
+Check that Flux has applied it:
+```sh
+flux get all -A
+```
+
+Both the `ocirepository` and the `kustomization` lines should show `True` under `READY`. The web app then answers at `localhost:8080`.
+
+Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-cluster address, `reminder-registry:5000`. `.sourceignore` keeps the package to `base/` and `prod/`.
+
+Reference: https://fluxcd.io/flux/cheatsheets/oci-artifacts/
+
 ## Desired state
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service).
 - `prod/`: the real stack. It builds on `base/` and sets three things: the `reminder` namespace, the one exact web version, and node port 30080, which is `localhost:8080`.
+- `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
 The web version is pinned in `prod/kustomization.yaml`, under `images`. It is always an exact version, never `latest`.
 

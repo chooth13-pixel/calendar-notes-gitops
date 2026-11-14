@@ -1,0 +1,4 @@
+# Keep the desired state package small: only base/ and prod/ go in.
+/*
+!/base
+!/prod

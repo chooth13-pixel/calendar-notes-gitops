@@ -1,0 +1,16 @@
+# Where the sync agent finds the promoted desired state: a package in the
+# local registry. The agent runs inside the cluster, so it uses the registry's
+# in-cluster address, not localhost:5001.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: reminder-manifest
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: oci://reminder-registry:5000/reminder-manifest
+  ref:
+    # The one tag the sync agent follows. Only promotion moves it.
+    tag: promoted
+  # The local registry speaks plain HTTP.
+  insecure: true
