@@ -57,6 +57,13 @@ docker exec reminder-control-plane curl -s http://reminder-registry:5000/v2/
 
 Both checks should print `{}`, which means the registry is up and reachable.
 
+Reaching the registry is not the same as pulling from it, so also check a real pull. This check needs a web image in the registry, so run it once one has been pushed. Ask the cluster to pull the web image, by the same address the desired state uses. Replace `<version>` with the version pinned in `prod/kustomization.yaml`:
+```sh
+docker exec reminder-control-plane crictl pull localhost:5001/reminder-web:<version>
+```
+
+The pull should print `Image is up to date for` followed by an image ID. That means the link from step 3 works and the cluster can pull images.
+
 ### 5. Install the sync agent
 Flux is the sync agent. It keeps the cluster matching the desired state. This step only installs it. Step 6 tells it what to follow.
 
