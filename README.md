@@ -133,3 +133,32 @@ kubectl apply --dry-run=client -k prod
 Each line of the output should end with `(dry run)`, with no errors.
 
 Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/
+
+## Health check
+After each sync, a health check confirms the web app is up. It has two parts:
+
+- `base/deployment.yaml` has a readiness probe. Every 10 seconds, the cluster asks the web app for its front page. The app counts as up only while it answers. Three missed answers in a row mark it as down.
+- `sync/apply.yaml` has `wait: true`. After each sync, Flux waits up to 2 minutes for the app to be up, and reports the result as the cluster's status.
+
+The check only reports. Nothing restarts or rolls back the app automatically.
+
+### Check the cluster's status
+```sh
+flux get kustomizations -A
+```
+
+`True` under `READY` means the last sync was applied and the web app is up. `False` means the check failed, and the `MESSAGE` column says why.
+
+Flux runs the check again at each sync, which is every 10 minutes or whenever the promoted package changes. To run it now:
+```sh
+flux reconcile kustomization reminder-prod --with-source
+```
+
+See whether the app is up right now:
+```sh
+kubectl -n reminder get pods
+```
+
+`1/1` under `READY` means the app answers. `0/1` means it doesn't.
+
+Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-checks

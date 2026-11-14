@@ -23,3 +23,12 @@ spec:
           ports:
             - name: http
               containerPort: 80
+          # The health check: the app is up only when its front page answers.
+          # A readiness probe only reports. It never restarts the container.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
