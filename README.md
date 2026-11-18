@@ -161,6 +161,23 @@ To use a kubectl that is not on the PATH, name it in `KUBECTL`:
 KUBECTL=<tools-dir>/kubectl ./test-stack.sh <command> <arguments>
 ```
 
+## Pipeline
+`pipeline.sh` is this repo's pipeline. For now it is run by hand, from any folder:
+```sh
+./pipeline.sh
+```
+
+Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has one stage:
+
+- **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
+
+A passing run ends with `Pipeline passed`.
+
+To use a kubectl that is not on the PATH, name it in `KUBECTL`:
+```sh
+KUBECTL=<tools-dir>/kubectl ./pipeline.sh
+```
+
 ## Health check
 After each sync, a health check confirms the web app is up. It has two parts:
 
