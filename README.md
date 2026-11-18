@@ -57,7 +57,7 @@ docker exec reminder-control-plane curl -s http://reminder-registry:5000/v2/
 
 Both checks should print `{}`, which means the registry is up and reachable.
 
-Reaching the registry is not the same as pulling from it, so also check a real pull. This check needs a web image in the registry, so run it once one has been pushed. Ask the cluster to pull the web image, by the same address the desired state uses. Replace `<version>` with the version pinned in `prod/kustomization.yaml`:
+Reaching the registry is not the same as pulling from it, so also check a real pull. This check needs a web image in the registry, so run it once one has been pushed. Ask the cluster to pull the web image, by the same address the desired state uses. Replace `<version>` with the version pinned in `base/kustomization.yaml`:
 ```sh
 docker exec reminder-control-plane crictl pull localhost:5001/reminder-web:<version>
 ```
@@ -113,11 +113,11 @@ Reference: https://fluxcd.io/flux/cheatsheets/oci-artifacts/
 ## Desired state
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
-- `base/`: the shared description of the web app (a Deployment and a Service).
-- `prod/`: the real stack. It builds on `base/` and sets three things: the `reminder` namespace, the one exact web version, and node port 30080, which is `localhost:8080`.
+- `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
+- `prod/`: the real stack. It builds on `base/` and sets two things: the `reminder` namespace, and node port 30080, which is `localhost:8080`.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
-The web version is pinned in `prod/kustomization.yaml`, under `images`. It is always an exact version, never `latest`.
+The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`. Stacks build on `base/`, never on each other.
 
 ### Check the desired state
 Print the full desired state:

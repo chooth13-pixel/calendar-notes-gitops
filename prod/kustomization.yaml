@@ -1,14 +1,11 @@
-# The desired state of the real stack: what should run, and at which address.
+# The desired state of the real stack: where it runs, and at which address.
+# The web version comes from base/kustomization.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: reminder
 resources:
   - namespace.yaml
   - ../base
-images:
-  # The one exact web version to run. Never use "latest" here.
-  - name: localhost:5001/reminder-web
-    newTag: 0.1.0
 patches:
   # Node port 30080 is mapped to localhost:8080 in cluster/kind-config.yaml.
   # This address must never change: browser data is tied to it.

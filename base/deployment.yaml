@@ -17,8 +17,8 @@ spec:
     spec:
       containers:
         - name: web
-          # No version here on purpose. Each stack pins its own exact version
-          # in its kustomization.yaml.
+          # No version here on purpose. The one exact version is pinned in
+          # base/kustomization.yaml, so every stack runs the same one.
           image: localhost:5001/reminder-web
           ports:
             - name: http
