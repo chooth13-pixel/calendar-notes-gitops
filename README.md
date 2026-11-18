@@ -115,6 +115,7 @@ The desired state says what should run in the cluster. It is written with Kustom
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
 - `prod/`: the real stack. It builds on `base/` and sets two things: the `reminder` namespace, and node port 30080, which is `localhost:8080`.
+- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `reminder-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
 The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`. Stacks build on `base/`, never on each other.
@@ -131,6 +132,13 @@ kubectl apply --dry-run=client -k prod
 ```
 
 Each line of the output should end with `(dry run)`, with no errors.
+
+### Check the test stack
+Print the test stack, and check that it differs from the real stack only in its namespace and node port:
+```sh
+kubectl kustomize test
+diff <(kubectl kustomize prod) <(kubectl kustomize test)
+```
 
 Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/
 

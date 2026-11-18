@@ -1,0 +1,5 @@
+# The area of the cluster that holds the throwaway test stack.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: reminder-test
