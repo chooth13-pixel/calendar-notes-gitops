@@ -167,6 +167,8 @@ KUBECTL=<tools-dir>/kubectl ./test-stack.sh <command> <arguments>
 ./pipeline.sh
 ```
 
+Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
+
 Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has one stage:
 
 - **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
