@@ -142,6 +142,25 @@ diff <(kubectl kustomize prod) <(kubectl kustomize test)
 
 Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/
 
+### Run something in the test stack
+`test-stack.sh` runs one command inside a fresh test stack:
+```sh
+./test-stack.sh <command> <arguments>
+```
+
+It does four things, in order:
+1. Wipes any test area left over from an earlier run that was stopped.
+2. Creates the test area from `test/`, and waits up to 2 minutes for the web app to be up. It then waits up to 30 more seconds for `localhost:8081` to answer, because the address starts reaching the app a few seconds after the cluster reports it up.
+3. Runs the command.
+4. Wipes the test area, whether the command passed, failed or was stopped with Ctrl-C.
+
+The script ends with the command's own result. It always uses the `kind-reminder` cluster, so another cluster set as the default is never touched, and it never touches the real stack.
+
+To use a kubectl that is not on the PATH, name it in `KUBECTL`:
+```sh
+KUBECTL=<tools-dir>/kubectl ./test-stack.sh <command> <arguments>
+```
+
 ## Health check
 After each sync, a health check confirms the web app is up. It has two parts:
 
