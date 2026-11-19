@@ -110,12 +110,48 @@ Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-clust
 
 Reference: https://fluxcd.io/flux/cheatsheets/oci-artifacts/
 
+### 7. Give the pipelines their access
+The pipelines get their own login, which can only create and wipe the test stack in the `reminder-test` namespace. It can't change the real stack or create namespaces. `cluster/pipeline-access.yaml` sets up the namespace, the login, what it may do, and its long-lived token. The namespace stays; only the stack inside it is created and wiped.
+
+Apply it once, with your admin login:
+```sh
+kubectl --context kind-reminder apply -f cluster/pipeline-access.yaml
+```
+
+Build the pipelines' key file at `<key-file>`. Keep it outside the repo folders, so it can never be committed. First read the cluster's address and certificate, and the login's token:
+```sh
+server="$(kubectl config view --raw --minify --context kind-reminder -o jsonpath='{.clusters[0].cluster.server}')"
+ca="$(kubectl config view --raw --minify --context kind-reminder -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+token="$(kubectl --context kind-reminder -n reminder-test get secret pipeline-token -o jsonpath='{.data.token}' | base64 -d)"
+```
+
+Then write them into the key file, and make it readable by you only:
+```sh
+kubectl --kubeconfig <key-file> config set-cluster kind-reminder --server="$server"
+kubectl --kubeconfig <key-file> config set clusters.kind-reminder.certificate-authority-data "$ca"
+kubectl --kubeconfig <key-file> config set-credentials pipeline --token="$token"
+kubectl --kubeconfig <key-file> config set-context kind-reminder --cluster=kind-reminder --user=pipeline --namespace=reminder-test
+chmod 600 <key-file>
+```
+
+Check what the key file can do:
+```sh
+kubectl --kubeconfig <key-file> --context kind-reminder auth whoami
+kubectl --kubeconfig <key-file> --context kind-reminder -n reminder-test auth can-i create deployments
+kubectl --kubeconfig <key-file> --context kind-reminder -n reminder auth can-i patch deployments
+kubectl --kubeconfig <key-file> --context kind-reminder auth can-i create namespaces
+```
+
+The first line should name `system:serviceaccount:reminder-test:pipeline`. The second should say `yes`, and the last two `no`.
+
+Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+
 ## Desired state
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
 - `prod/`: the real stack. It builds on `base/` and sets two things: the `reminder` namespace, and node port 30080, which is `localhost:8080`.
-- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `reminder-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The sync agent never reads it.
+- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `reminder-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `reminder-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
 The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`. Stacks build on `base/`, never on each other.
@@ -134,7 +170,7 @@ kubectl apply --dry-run=client -k prod
 Each line of the output should end with `(dry run)`, with no errors.
 
 ### Check the test stack
-Print the test stack, and check that it differs from the real stack only in its namespace and node port:
+Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `reminder` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace:
 ```sh
 kubectl kustomize test
 diff <(kubectl kustomize prod) <(kubectl kustomize test)
@@ -143,22 +179,24 @@ diff <(kubectl kustomize prod) <(kubectl kustomize test)
 Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/
 
 ### Run something in the test stack
-`test-stack.sh` runs one command inside a fresh test stack:
+`test-stack.sh` runs one command inside a fresh test stack. It uses the pipelines' own login, so name their key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
-./test-stack.sh <command> <arguments>
+PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
 ```
 
 It does four things, in order:
-1. Wipes any test area left over from an earlier run that was stopped.
-2. Creates the test area from `test/`, and waits up to 2 minutes for the web app to be up. It then waits up to 30 more seconds for `localhost:8081` to answer, because the address starts reaching the app a few seconds after the cluster reports it up.
+1. Wipes any test stack left over from an earlier run that was stopped.
+2. Creates the test stack from `test/`, and waits up to 2 minutes for the web app to be up. It then waits up to 30 more seconds for `localhost:8081` to answer, because the address starts reaching the app a few seconds after the cluster reports it up.
 3. Runs the command.
-4. Wipes the test area, whether the command passed, failed or was stopped with Ctrl-C.
+4. Wipes the test stack, whether the command passed, failed or was stopped with Ctrl-C. The `reminder-test` namespace stays.
 
-The script ends with the command's own result. It always uses the `kind-reminder` cluster, so another cluster set as the default is never touched, and it never touches the real stack.
+The script ends with the command's own result. It always uses the `kind-reminder` cluster, so another cluster set as the default is never touched. Without `PIPELINE_KUBECONFIG` it stops, rather than use the default login. The pipelines' login can't reach the real stack.
+
+The key file only covers the script's own steps. The command itself runs with your usual settings, so a kubectl call inside it uses your default login, which may be able to change the real stack.
 
 To use a kubectl that is not on the PATH, name it in `KUBECTL`:
 ```sh
-KUBECTL=<tools-dir>/kubectl ./test-stack.sh <command> <arguments>
+KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
 ```
 
 ## Pipeline

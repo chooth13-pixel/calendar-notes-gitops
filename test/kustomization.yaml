@@ -1,11 +1,12 @@
 # The throwaway test stack: the same web app and version as the real stack,
-# in its own area and at its own address. Only the pipelines create it, and
+# in its own namespace and at its own address. Only the pipelines create it, and
 # it is wiped after each run. It sets no version: that comes from base/.
+# The namespace itself is not here: it stays, and is set up once with the
+# pipelines' access in cluster/pipeline-access.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: reminder-test
 resources:
-  - namespace.yaml
   - ../base
 patches:
   # Node port 30081 is mapped to localhost:8081 in cluster/kind-config.yaml.

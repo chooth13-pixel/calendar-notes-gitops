@@ -1,4 +1,4 @@
-# The area of the cluster that holds the real stack.
+# The namespace that holds the real stack.
 apiVersion: v1
 kind: Namespace
 metadata:
