@@ -200,22 +200,25 @@ KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <comm
 ```
 
 ## Pipeline
-`pipeline.sh` is this repo's pipeline. For now it is run by hand, from any folder:
+`pipeline.sh` is this repo's pipeline. For now it is run by hand, from any folder. The integration run needs the `reminder-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
-./pipeline.sh
+WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 
-Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has one stage:
+Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has two stages:
 
 - **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
+- **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `reminder-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
+
+Integration runs go one at a time. A run takes a lock folder in the system's temp folder, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C.
 
 A passing run ends with `Pipeline passed`.
 
 To use a kubectl that is not on the PATH, name it in `KUBECTL`:
 ```sh
-KUBECTL=<tools-dir>/kubectl ./pipeline.sh
+KUBECTL=<tools-dir>/kubectl WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
 
 ## Health check
