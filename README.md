@@ -200,21 +200,40 @@ KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <comm
 ```
 
 ## Pipeline
-`pipeline.sh` is this repo's pipeline. For now it is run by hand, from any folder. The integration run needs the `reminder-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
+`pipeline.sh` is this repo's pipeline. For now it is run by hand, from any folder, with a test branch checked out. The integration run needs the `reminder-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
 WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 
-Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has two stages:
+Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has four stages:
 
+- **Branch check:** the run is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
 - **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `reminder-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
+- **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. A failed run never gets here, so it makes no version or release set and leaves `main` alone. A re-run of a commit that already has a release set makes no new one.
 
 Integration runs go one at a time. A run takes a lock folder in the system's temp folder, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C.
 
 A passing run ends with `Pipeline passed`.
+
+### Test branches
+Every change reaches `main` through a test branch, named `test/<name>`:
+
+- **Test version:** the `reminder-web` pipeline makes a `test/web-<version>` branch for each new web version.
+- **Config change:** when the work is ready, make a `test/config-<name>` branch from it, and run the pipeline there.
+
+`main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and `main` matches the newest release set. A change is tested with the versions on `main`.
+
+### Versions and release sets
+- **Version:** `VERSION` holds the major and minor number, such as `0.1`, which is changed by hand. Each passing run gets the next patch number, one higher than the newest release set. A version is never reused.
+- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `reminder-manifest` and `reminder-web` versions that passed together. It is the only record of the version.
+
+To list the release sets, newest first, with what each one holds:
+```sh
+git tag --list 'release/*' --sort=-version:refname -n5
+```
 
 To use a kubectl that is not on the PATH, name it in `KUBECTL`:
 ```sh

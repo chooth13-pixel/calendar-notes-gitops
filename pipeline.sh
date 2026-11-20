@@ -2,11 +2,14 @@
 #
 # The reminder-manifest pipeline. Stages run fastest first, and a failing stage stops the run.
 #
+#   Branch check:        the run is on a test branch (test/<name>), everything is committed, and main has not moved past it.
 #   Desired-state check: the real stack (prod/) and the test stack (test/) both build.
 #                        base/ is built as part of both. It needs no cluster.
 #   Integration run:     the end-to-end tests of the pinned web version run in a fresh test stack,
 #                        which is always wiped. One run at a time: a run that finds another going fails.
 #                        It needs WEB_REPO, PIPELINE_KUBECONFIG, Node and npm.
+#   Release set:         a release set tag records the web version and this repo's next version,
+#                        which passed together, and main moves forward to the commit.
 #
 # Its script conventions are in SCRIPTS.md.
 
@@ -37,6 +40,12 @@ readonly test_address="http://localhost:8081"
 # Both live in the system's temp folder, outside the repos.
 readonly lock_dir="${TMPDIR:-/tmp}/reminder-integration.lock"
 readonly tests_dir="${TMPDIR:-/tmp}/reminder-integration-tests"
+
+# The branch this run checks. Only a test branch can run, and only a test branch moves main.
+readonly branch="$(git branch --show-current)"
+
+# The file that holds this repo's major.minor version, which is changed by hand.
+readonly version_file="VERSION"
 
 ## Stages and steps
 
@@ -77,6 +86,35 @@ run_stage() {
   printf '\n%s\n' "=== $stage_name"
   "$stage_function" "$stage_name"
   printf '\n%s\n' "PASSED: $stage_name ($((SECONDS - stage_start))s)"
+}
+
+## Branch
+
+# check_test_branch: fails unless the run is on a test branch, such as test/web-0.1.10 or test/config-<name>.
+# Use it as: check_test_branch "<branch>"
+check_test_branch() {
+  local name=$1
+  [[ "$name" == test/* ]] && return 0
+  echo "This run is on \"${name:-no branch}\", not a test branch. Put the change on a test/<name> branch (see README.md, Pipeline)."
+  return 1
+}
+
+# check_committed: fails when any file is uncommitted or untracked, and names those files.
+# The stages read the files on disk, but the release set is recorded on the commit, so the two must match.
+check_committed() {
+  local changes
+  changes=$(git status --porcelain)
+  [ -z "$changes" ] && return 0
+  printf '%s\n%s\n' "These files are not committed. Commit them on the test branch, or remove them, then run again:" "$changes"
+  return 1
+}
+
+# check_up_to_date: fails when main has moved past this branch, because the two changes were never tested together.
+# "git merge-base --is-ancestor main HEAD" succeeds when main is part of this branch's history.
+check_up_to_date() {
+  git merge-base --is-ancestor main HEAD && return 0
+  echo "main has moved since this branch began. Bring the branch up to date with main, which starts a fresh run."
+  return 1
 }
 
 ## Desired state
@@ -180,9 +218,81 @@ clean_up() {
   rm -rf "$lock_dir"
 }
 
+## Release set
+
+# version_base: prints the major.minor version from the VERSION file, and fails when it is not like 0.1.
+version_base() {
+  local base
+  base=$(tr -d '[:space:]' < "$version_file") || return 1
+  [[ "$base" =~ ^[0-9]+\.[0-9]+$ ]] && { echo "$base"; return 0; }
+  echo "$version_file must hold major.minor, such as 0.1." >&2
+  return 1
+}
+
+# newest_release_tag: prints the newest release set tag for a major.minor, such as release/0.1.2, or nothing when there is none.
+# Use it as: newest_release_tag "<major.minor>"
+newest_release_tag() {
+  local base=$1
+  # Newest version first. The grep keeps only plain release set tags, and "head" keeps the first one.
+  git tag --list "release/$base.*" --sort=-version:refname | grep -E '^release/[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1
+}
+
+# next_patch: prints the patch number that comes after a tag, or 0 when there is no tag.
+# "${tag##*.}" is the part after the last dot: the patch number.
+# Use it as: next_patch "<tag>"
+next_patch() {
+  local tag=$1
+  [ -z "$tag" ] && { echo 0; return 0; }
+  echo $((${tag##*.} + 1))
+}
+
+# next_version: prints this run's version: major.minor from VERSION, and the patch after the newest release set.
+next_version() {
+  local base
+  base=$(version_base) || return 1
+  echo "$base.$(next_patch "$(newest_release_tag "$base")")"
+}
+
+# show_new_version: prints this run's version, and fails when none could be worked out.
+# Use it as: show_new_version "<version>"
+show_new_version() {
+  local version=$1
+  [ -n "$version" ] || { echo "No version could be worked out. Check the $version_file file."; return 1; }
+  echo "This run's version: $version"
+}
+
+# record_release_set: records the release set as an annotated tag on the current commit, naming both versions.
+# The tag's name carries this repo's version. A tag that already exists makes git fail, so a version is never reused.
+# Use it as: record_release_set "<version>" "<web version>"
+record_release_set() {
+  local version=$1 web_version=$2
+  git tag -a "release/$version" -m "Release set $version" -m "reminder-manifest: $version" -m "reminder-web: $web_version" || return 1
+  echo "Release set release/$version: reminder-manifest $version, reminder-web $web_version."
+}
+
+# move_main: moves main forward to the current commit.
+# "git fetch . HEAD:main" only fast-forwards main, and refuses anything else.
+move_main() {
+  git fetch --quiet . HEAD:main || return 1
+  echo "main is now at $(git rev-parse --short HEAD)."
+}
+
+# release_of_commit: prints the release set tag on the current commit, or nothing when it has none.
+release_of_commit() {
+  git tag --points-at HEAD --list 'release/*' | head -n 1
+}
+
 ## Stages
 
 # Each stage function gets its own name from run_stage, and passes it to each step.
+# Use it as: run_stage "<name>" branch_check
+branch_check() {
+  local stage_name=$1
+  step "$stage_name" "Check it is a test branch" check_test_branch "$branch"
+  step "$stage_name" "Check everything is committed" check_committed
+  step "$stage_name" "Check main has not moved past it" check_up_to_date
+}
+
 # Use it as: run_stage "<name>" desired_state_check
 desired_state_check() {
   local stage_name=$1
@@ -216,6 +326,24 @@ integration_run() {
   test_integration "$stage_name" "$version"
 }
 
+# record_new_set: records the release set, which gives the commit its version, and moves main forward.
+# Use it as: record_new_set "<stage name>" "<version>"
+record_new_set() {
+  local stage_name=$1 version=$2
+  step "$stage_name" "Find the version" show_new_version "$version"
+  step "$stage_name" "Record the release set" record_release_set "$version" "$(pinned_web_version)"
+  step "$stage_name" "Move main forward" move_main
+}
+
+# release_set: records a new release set, unless this commit already has one, such as on a re-run.
+# Use it as: run_stage "<name>" release_set
+release_set() {
+  local stage_name=$1 released
+  released=$(release_of_commit)
+  [ -z "$released" ] || { echo "This commit already has release set $released. No new set is made."; return 0; }
+  record_new_set "$stage_name" "$(next_version)"
+}
+
 ######################
 ### Pipeline execution
 ######################
@@ -223,7 +351,9 @@ integration_run() {
 # "trap ... EXIT" runs clean_up whenever the pipeline ends: pass, fail or Ctrl-C.
 trap clean_up EXIT
 
+run_stage "Branch check" branch_check
 run_stage "Desired-state check" desired_state_check
 run_stage "Integration run" integration_run
+run_stage "Release set" release_set
 
 printf '\n%s\n' "Pipeline passed ($((SECONDS - run_start))s)."
