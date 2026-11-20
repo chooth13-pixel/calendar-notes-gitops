@@ -9,6 +9,7 @@
 # 3. Runs the command.
 # 4. Wipes the test stack, always: pass, fail or Ctrl-C.
 # It ends with the command's own result, so the caller sees whether the command passed.
+# When the test stack cannot be wiped or created, it ends with 3 instead, so the caller can tell that apart from a failing command.
 #
 # It uses the pipelines' own login, which can only reach the test namespace (see cluster/pipeline-access.yaml).
 # The test namespace itself stays; only the stack inside it (test/) is created and wiped.
@@ -77,7 +78,7 @@ wipe_stack() {
 # Use it as: run_in_stack <command> <arguments>
 run_in_stack() {
   echo "--- Create the test stack"
-  create_stack || return 1
+  create_stack || return 3
   # $* is $@ in one string
   echo "--- Run: $*"
   "$@"
@@ -90,7 +91,7 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
-wipe_stack || exit 1
+wipe_stack || exit 3
 # "trap ... EXIT" runs the wipe whenever this script ends, however it ends.
 # The script then ends with the command's own result.
 trap wipe_stack EXIT

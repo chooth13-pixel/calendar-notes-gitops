@@ -22,8 +22,20 @@ Reference: https://kind.sigs.k8s.io/docs/user/configuration/
 
 ### 2. Create the image registry
 ```sh
-docker run -d --restart=always -p 127.0.0.1:5001:5000 --name reminder-registry registry:3
+docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --name reminder-registry registry:3
 ```
+
+`REGISTRY_STORAGE_DELETE_ENABLED=true` lets the pipeline's image cleanup remove images. Without it, the registry refuses every delete.
+
+If the registry was created without that setting, recreate it with the setting, keeping its images. Rename the old container, start the new one on the old one's storage (`--volumes-from`), then remove the old container. The storage stays, because the new container uses it:
+```sh
+docker rename reminder-registry reminder-registry-old
+docker stop reminder-registry-old
+docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --volumes-from reminder-registry-old --name reminder-registry registry:3
+docker rm reminder-registry-old
+```
+Then repeat step 3, because the new container is not yet linked to the cluster.
+
 Reference: https://hub.docker.com/_/registry
 
 ### 3. Link the registry to the cluster
@@ -190,7 +202,7 @@ It does four things, in order:
 3. Runs the command.
 4. Wipes the test stack, whether the command passed, failed or was stopped with Ctrl-C. The `reminder-test` namespace stays.
 
-The script ends with the command's own result. It always uses the `kind-reminder` cluster, so another cluster set as the default is never touched. Without `PIPELINE_KUBECONFIG` it stops, rather than use the default login. The pipelines' login can't reach the real stack.
+The script ends with the command's own result, or with 3 when the test stack could not be wiped or created. It always uses the `kind-reminder` cluster, so another cluster set as the default is never touched. Without `PIPELINE_KUBECONFIG` it stops, rather than use the default login. The pipelines' login can't reach the real stack.
 
 The key file only covers the script's own steps. The command itself runs with your usual settings, so a kubectl call inside it uses your default login, which may be able to change the real stack.
 
@@ -207,14 +219,15 @@ WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 
-Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has four stages:
+Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has five stages:
 
-- **Branch check:** the run is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
+- **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
 - **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `reminder-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
 - **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. A failed run never gets here, so it makes no version or release set and leaves `main` alone. A re-run of a commit that already has a release set makes no new one.
+- **Image cleanup:** removes the `reminder-web` image whose tests failed in this run from the local registry, unless a release set names it. Then it frees its disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
 
-Integration runs go one at a time. A run takes a lock folder in the system's temp folder, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C.
+Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
 
 A passing run ends with `Pipeline passed`.
 
@@ -235,7 +248,16 @@ To list the release sets, newest first, with what each one holds:
 git tag --list 'release/*' --sort=-version:refname -n5
 ```
 
-To use a kubectl that is not on the PATH, name it in `KUBECTL`:
+### Image cleanup
+Image cleanup only touches the `reminder-web` images. The `reminder-manifest:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
+
+It removes only the version this run tested, and only when its tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
+
+Two versions can share one image: Docker's build cache gives a web commit that leaves the built web image unchanged the same image as an earlier version, and removing an image removes every version on it. So the `reminder-web` pipeline asks the registry before each push, and records in each test version's "Pin web version <version>" commit whether its image is new (see the `reminder-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `Image:` line of that commit. A version whose commit says `Image already in the registry`, or that has no `Image:` line, keeps its image. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
+
+Garbage collect removes only the layers that no image points to. It runs while no other `reminder-manifest` run can start, but a `reminder-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
+
+To use a kubectl that is not on the PATH, name it in `KUBECTL`. A docker that is not on the PATH goes in `DOCKER` the same way:
 ```sh
 KUBECTL=<tools-dir>/kubectl WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```

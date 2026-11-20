@@ -2,14 +2,17 @@
 #
 # The reminder-manifest pipeline. Stages run fastest first, and a failing stage stops the run.
 #
-#   Branch check:        the run is on a test branch (test/<name>), everything is committed, and main has not moved past it.
+#   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>),
+#                        everything is committed, and main has not moved past it.
 #   Desired-state check: the real stack (prod/) and the test stack (test/) both build.
 #                        base/ is built as part of both. It needs no cluster.
 #   Integration run:     the end-to-end tests of the pinned web version run in a fresh test stack,
-#                        which is always wiped. One run at a time: a run that finds another going fails.
-#                        It needs WEB_REPO, PIPELINE_KUBECONFIG, Node and npm.
+#                        which is always wiped. It needs WEB_REPO, PIPELINE_KUBECONFIG, Node and npm.
 #   Release set:         a release set tag records the web version and this repo's next version,
 #                        which passed together, and main moves forward to the commit.
+#   Image cleanup:       removes the image of the web version whose tests failed in this run, by the fingerprint the web pipeline recorded in its "Pin web version" commit, when it recorded the image as new and no release set names the version. Then it frees its disk space. Every other image stays.
+#                        It runs after every run that held the lock: pass, fail or Ctrl-C.
+#                        It needs curl and Docker only when it removes an image.
 #
 # Its script conventions are in SCRIPTS.md.
 
@@ -36,10 +39,25 @@ readonly web_repo="${WEB_REPO:-}"
 # The test stack's address on this machine, as in test-stack.sh.
 readonly test_address="http://localhost:8081"
 
-# The lock that keeps integration runs one at a time, and the temporary checkout of the tests.
+# The lock that keeps pipeline runs one at a time, and the temporary checkout of the tests.
 # Both live in the system's temp folder, outside the repos.
 readonly lock_dir="${TMPDIR:-/tmp}/reminder-integration.lock"
 readonly tests_dir="${TMPDIR:-/tmp}/reminder-integration-tests"
+
+# Files in the lock, so each lasts only as long as the run that holds it.
+# failed_mark names the web version whose tests failed in this run. cleanup_mark shows image cleanup has started.
+# removal_file holds the fingerprint of the image image cleanup removes, and is empty when none goes.
+readonly failed_mark="$lock_dir/failed-version"
+readonly cleanup_mark="$lock_dir/cleanup-started"
+readonly removal_file="$lock_dir/image-to-remove"
+
+# The local image registry, the web images' repository in it, and the container it runs in.
+readonly registry="localhost:5001"
+readonly web_images="reminder-web"
+readonly registry_container="reminder-registry"
+
+# The docker to use. DOCKER can name another one, such as a copy that is not on the PATH.
+readonly docker="${DOCKER:-docker}"
 
 # The branch this run checks. Only a test branch can run, and only a test branch moves main.
 readonly branch="$(git branch --show-current)"
@@ -161,7 +179,7 @@ clear_stale_lock() {
 claim_lock() {
   local lock=$1
   clear_stale_lock "$lock"
-  mkdir "$lock" 2> /dev/null || { echo "Another integration run is going. Try again when it ends."; return 1; }
+  mkdir "$lock" 2> /dev/null || { echo "Another pipeline run is going. Try again when it ends."; return 1; }
   echo $$ > "$lock/pid"
 }
 
@@ -210,10 +228,25 @@ run_tests() {
   ./test-stack.sh env BASE_URL="$test_address" npm --prefix "$tests_dir" run test:e2e
 }
 
-# clean_up: runs when the pipeline ends, however it ends. It removes the tests' checkout and frees the lock,
-# but only when this run holds the lock, so a run that found another going leaves that run alone.
+# run_tests_marked: runs the tests, and marks the web version as failed when the tests themselves fail.
+# test-stack.sh ends with 1 when the tests fail, and with 3 when the test stack could not be made,
+# so a stopped cluster or a Ctrl-C never marks a version.
+# Use it as: run_tests_marked "<version>"
+run_tests_marked() {
+  local version=$1 result
+  run_tests
+  result=$?
+  [ "$result" -eq 1 ] && echo "$version" > "$failed_mark"
+  return "$result"
+}
+
+# clean_up: runs when the pipeline ends, however it ends. It runs image cleanup, unless it
+# already started, then removes the tests' checkout and frees the lock. It only acts when this run holds the lock,
+# so a run that found another going leaves that run alone.
+# Image cleanup runs in a subshell "( )", so a failure in it ends only the subshell, and the rest still runs.
 clean_up() {
   owns_lock || return 0
+  [ -e "$cleanup_mark" ] || ( run_stage "Image cleanup" image_cleanup )
   remove_tests
   rm -rf "$lock_dir"
 }
@@ -282,12 +315,90 @@ release_of_commit() {
   git tag --points-at HEAD --list 'release/*' | head -n 1
 }
 
+## Image cleanup
+
+# released_web_versions: prints each web version that a release set names, one per line.
+# "%(contents)" is a tag's message, which has a line such as "reminder-web: 0.1.10".
+released_web_versions() {
+  git for-each-ref --format='%(contents)' 'refs/tags/release/*' | awk '$1 == "reminder-web:" { print $2 }' | sort -u
+}
+
+# is_released: succeeds when a release set names the web version.
+# Use it as: is_released "<version>"
+is_released() {
+  local version=$1
+  released_web_versions | grep -qxF "$version"
+}
+
+# recorded_image_line: prints the image line that the web pipeline added to the "Pin web version <version>" commit, or nothing when the commit has none. It is "Image: <fingerprint>" for a new image, and "Image already in the registry" for an image an earlier version has too. "${version//./\\.}" puts a "\" before each dot, so the dots match only dots.
+# Use it as: recorded_image_line "<version>"
+recorded_image_line() {
+  local version=$1
+  git log -1 --format=%B --grep="^Pin web version ${version//./\\.}\$" | grep -m 1 "^Image"
+}
+
+# image_stays_reason: prints why the image with this image line stays, or nothing when it goes. Only a new image, with its fingerprint, goes.
+# Use it as: image_stays_reason "<image line>"
+image_stays_reason() {
+  local line=$1
+  [ -z "$line" ] && echo "no image line was recorded for it" && return 0
+  [ "$line" = "Image already in the registry" ] && echo "its image was already in the registry for an earlier version" && return 0
+  [[ "$line" == "Image: sha256:"* ]] || echo "its image line is not one this script knows (\"$line\")"
+}
+
+# keep_or_mark: says why the failed image stays, or writes its fingerprint to the removal file.
+# ${line#Image: } remove "Image: " from $line
+# Use it as: keep_or_mark "<version>" "<image line>"
+keep_or_mark() {
+  local version=$1 line=$2 reason
+  reason=$(image_stays_reason "$line")
+  [ -n "$reason" ] && echo "Web version $version failed, but $reason, so its image stays." && return 0
+  echo "${line#Image: }" > "$removal_file" && echo "Web version $version failed and made a new image, ${line#Image: }, will be removed."
+}
+
+# pick_failed_image: writes the failed web version's fingerprint to the removal file, unless its image must stay.
+# Use it as: pick_failed_image "<version>"
+pick_failed_image() {
+  local version=$1
+  is_released "$version" && { echo "Web version $version failed, but a release set names it, so its image stays."; return 0; }
+  keep_or_mark "$version" "$(recorded_image_line "$version")"
+}
+
+# pick_image: writes to the removal file the image of the web version whose tests failed in this run, when it goes.
+# Otherwise the file stays empty, and nothing is removed. With no failed version, nothing is looked up.
+pick_image() {
+  # wipe the file, or creates it if it doesn't exist yet
+  local failed
+  : > "$removal_file"
+  failed=$(cat "$failed_mark" 2> /dev/null)
+  [ -n "$failed" ] || { echo "No web version failed its tests in this run, so nothing is removed."; return 0; }
+  pick_failed_image "$failed"
+}
+
+# remove_image: removes the picked image from the registry by its fingerprint, and does nothing when none was picked.
+remove_image() {
+  local digest
+  digest=$(cat "$removal_file")
+  [ -n "$digest" ] || return 0
+  curl -sf -X DELETE "http://$registry/v2/$web_images/manifests/$digest" > /dev/null || { echo "Could not remove the image $digest."; return 1; }
+  echo "Removed the image $digest."
+}
+
+# collect_garbage: frees the disk space of a removed image, inside the registry's container.
+# It removes only the layers that no image points to, so every image that stays, and the promoted package, are kept.
+collect_garbage() {
+  [ -s "$removal_file" ] || { echo "Nothing was removed, so there is no disk space to free."; return 0; }
+  "$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml > /dev/null || return 1
+  echo "Disk space freed."
+}
+
 ## Stages
 
 # Each stage function gets its own name from run_stage, and passes it to each step.
 # Use it as: run_stage "<name>" branch_check
 branch_check() {
   local stage_name=$1
+  step "$stage_name" "Claim the run" claim_lock "$lock_dir"
   step "$stage_name" "Check it is a test branch" check_test_branch "$branch"
   step "$stage_name" "Check everything is committed" check_committed
   step "$stage_name" "Check main has not moved past it" check_up_to_date
@@ -300,12 +411,11 @@ desired_state_check() {
   step "$stage_name" "Build the test stack" build_stack test
 }
 
-# prepare_integration: checks the settings, claims the run and shows the web version under test.
+# prepare_integration: checks the settings and shows the web version under test.
 # Use it as: prepare_integration "<stage name>" "<version>"
 prepare_integration() {
   local stage_name=$1 version=$2
   step "$stage_name" "Check the settings" check_settings
-  step "$stage_name" "Claim the run" claim_lock "$lock_dir"
   step "$stage_name" "Find the web version" show_version "$version"
 }
 
@@ -315,7 +425,7 @@ test_integration() {
   local stage_name=$1 version=$2
   step "$stage_name" "Check out the tests" checkout_tests "$version"
   step "$stage_name" "Install the tests" install_tests
-  step "$stage_name" "Run the tests in the test stack" run_tests
+  step "$stage_name" "Run the tests in the test stack" run_tests_marked "$version"
 }
 
 # Use it as: run_stage "<name>" integration_run
@@ -344,16 +454,28 @@ release_set() {
   record_new_set "$stage_name" "$(next_version)"
 }
 
+# image_cleanup: removes the image of the web version whose tests failed in this run, when the web pipeline recorded it as a new image and no release set names the version, then frees its disk space. Every other image stays. It runs once per run: its mark stops clean_up from running it again. A failed step skips the steps after it, so the disk space is only freed after the removal worked.
+# Use it as: run_stage "<name>" image_cleanup
+image_cleanup() {
+  local stage_name=$1
+  touch "$cleanup_mark"
+  step "$stage_name" "Find the failed image" pick_image
+  step "$stage_name" "Remove the failed image" remove_image
+  step "$stage_name" "Free the disk space" collect_garbage
+}
+
 ######################
 ### Pipeline execution
 ######################
 
 # "trap ... EXIT" runs clean_up whenever the pipeline ends: pass, fail or Ctrl-C.
+# On a failed or stopped run, clean_up also runs image cleanup.
 trap clean_up EXIT
 
 run_stage "Branch check" branch_check
 run_stage "Desired-state check" desired_state_check
 run_stage "Integration run" integration_run
 run_stage "Release set" release_set
+run_stage "Image cleanup" image_cleanup
 
 printf '\n%s\n' "Pipeline passed ($((SECONDS - run_start))s)."
