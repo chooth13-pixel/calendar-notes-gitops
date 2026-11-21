@@ -212,7 +212,7 @@ KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <comm
 ```
 
 ## Pipeline
-`pipeline.sh` is this repo's pipeline. For now it is run by hand, from any folder, with a test branch checked out. The integration run needs the `reminder-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
+`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the `reminder-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
 WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
@@ -224,18 +224,35 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
 - **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `reminder-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
-- **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. A failed run never gets here, so it makes no version or release set and leaves `main` alone. A re-run of a commit that already has a release set makes no new one.
+- **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
 - **Image cleanup:** removes the `reminder-web` image whose tests failed in this run from the local registry, unless a release set names it. Then it frees its disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
 
 Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
 
 A passing run ends with `Pipeline passed`.
 
+### Starting on a test branch
+Git hooks in `.githooks/` start the pipeline on their own whenever a test branch changes: a commit, a merge (fast-forward or not) or a rebase. The command waits for the run and shows its output. A change on any other branch starts nothing. A commit on `main`, including a merge commit, is refused, because `main` only moves when a run passes. Switch the hooks on once in each copy of the repo:
+```sh
+git config core.hooksPath .githooks
+```
+
+The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
+
+A run started by a hook takes `WEB_REPO`, `PIPELINE_KUBECONFIG` and `KUBECTL` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed. `KUBECTL` is only needed for a kubectl that is not on the PATH:
+```sh
+git config pipeline.webRepo <web-repo>
+git config pipeline.kubeconfig <key-file>
+git config pipeline.kubectl <tools-dir>/kubectl
+```
+
+A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is only behind, makes no commit, so it is not refused. Only the pipeline should move `main`.
+
 ### Test branches
 Every change reaches `main` through a test branch, named `test/<name>`:
 
-- **Test version:** the `reminder-web` pipeline makes a `test/web-<version>` branch for each new web version.
-- **Config change:** when the work is ready, make a `test/config-<name>` branch from it, and run the pipeline there.
+- **Test version:** the `reminder-web` pipeline makes a `test/web-<version>` branch for each new web version, in this repo's folder, and its commit starts a run. The `reminder-web` pipeline refuses to send one while this folder has uncommitted changes.
+- **Config change:** when the work is ready, make a `test/config-<name>` branch from it. Each commit on it starts a run.
 
 `main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and `main` matches the newest release set. A change is tested with the versions on `main`.
 

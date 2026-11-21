@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuses a commit on main, because main only moves when a run on a test branch passes (see README.md, Pipeline).
+[ "$(git branch --show-current)" = main ] || exit 0
+echo "Commits on main are refused. Put the change on a test/<name> branch." >&2
+exit 1

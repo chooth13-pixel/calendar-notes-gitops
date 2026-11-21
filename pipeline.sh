@@ -9,7 +9,7 @@
 #   Integration run:     the end-to-end tests of the pinned web version run in a fresh test stack,
 #                        which is always wiped. It needs WEB_REPO, PIPELINE_KUBECONFIG, Node and npm.
 #   Release set:         a release set tag records the web version and this repo's next version,
-#                        which passed together, and main moves forward to the commit.
+#                        which passed together, and main moves forward to the commit. The folder then switches to main, and the test branch is deleted.
 #   Image cleanup:       removes the image of the web version whose tests failed in this run, by the fingerprint the web pipeline recorded in its "Pin web version" commit, when it recorded the image as new and no release set names the version. Then it frees its disk space. Every other image stays.
 #                        It runs after every run that held the lock: pass, fail or Ctrl-C.
 #                        It needs curl and Docker only when it removes an image.
@@ -310,6 +310,15 @@ move_main() {
   echo "main is now at $(git rev-parse --short HEAD)."
 }
 
+# drop_test_branch: switches this folder to main, which now holds the same commit, so no file changes, then deletes the test branch that passed.
+# "git branch -d" deletes only a branch that main already holds, and refuses anything else.
+# Use it as: drop_test_branch "<branch>"
+drop_test_branch() {
+  local name=$1
+  git switch --quiet main && git branch --quiet -d "$name" || return 1
+  echo "Deleted branch $name. This folder is now on main."
+}
+
 # release_of_commit: prints the release set tag on the current commit, or nothing when it has none.
 release_of_commit() {
   git tag --points-at HEAD --list 'release/*' | head -n 1
@@ -436,13 +445,14 @@ integration_run() {
   test_integration "$stage_name" "$version"
 }
 
-# record_new_set: records the release set, which gives the commit its version, and moves main forward.
+# record_new_set: records the release set, which gives the commit its version, moves main forward, and deletes the test branch.
 # Use it as: record_new_set "<stage name>" "<version>"
 record_new_set() {
   local stage_name=$1 version=$2
   step "$stage_name" "Find the version" show_new_version "$version"
   step "$stage_name" "Record the release set" record_release_set "$version" "$(pinned_web_version)"
   step "$stage_name" "Move main forward" move_main
+  step "$stage_name" "Delete the test branch" drop_test_branch "$branch"
 }
 
 # release_set: records a new release set, unless this commit already has one, such as on a re-run.
