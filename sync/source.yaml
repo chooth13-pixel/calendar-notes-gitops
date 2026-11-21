@@ -4,11 +4,11 @@
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
 metadata:
-  name: reminder-manifest
+  name: calendar-notes-manifest
   namespace: flux-system
 spec:
   interval: 1m
-  url: oci://reminder-registry:5000/reminder-manifest
+  url: oci://calendar-notes-registry:5000/calendar-notes-manifest
   ref:
     # The one tag the sync agent follows. Only promotion moves it.
     tag: promoted

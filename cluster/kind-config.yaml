@@ -1,7 +1,7 @@
 # The local cluster. Create it with kind v0.33.0 (see README).
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
-name: reminder
+name: calendar-notes
 nodes:
   - role: control-plane
     # Pinned so a kind upgrade can't change the Kubernetes version.

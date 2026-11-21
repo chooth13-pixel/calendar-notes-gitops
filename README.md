@@ -1,4 +1,4 @@
-# reminder-manifest
+# calendar-notes-manifest
 
 How the web app runs. It holds the cluster's desired state (GitOps).
 
@@ -6,7 +6,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
 - Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.0.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37. The local image registry runs as a separate container linked to it. The addresses for the real app and the test stack are set when the cluster is created.
-- Registry: a container named `reminder-registry`, at `localhost:5001`. Rebuilding the cluster loses its link to the registry, so repeat the link steps below after every rebuild.
+- Registry: a container named `calendar-notes-registry`, at `localhost:5001`. Rebuilding the cluster loses its link to the registry, so repeat the link steps below after every rebuild.
 - Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`. Set in `cluster/kind-config.yaml`.
 - Sync agent: Flux 2.10.0.
 - Pipeline: a plain local script in this repo.
@@ -22,17 +22,17 @@ Reference: https://kind.sigs.k8s.io/docs/user/configuration/
 
 ### 2. Create the image registry
 ```sh
-docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --name reminder-registry registry:3
+docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --name calendar-notes-registry registry:3
 ```
 
 `REGISTRY_STORAGE_DELETE_ENABLED=true` lets the pipeline's image cleanup remove images. Without it, the registry refuses every delete.
 
 If the registry was created without that setting, recreate it with the setting, keeping its images. Rename the old container, start the new one on the old one's storage (`--volumes-from`), then remove the old container. The storage stays, because the new container uses it:
 ```sh
-docker rename reminder-registry reminder-registry-old
-docker stop reminder-registry-old
-docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --volumes-from reminder-registry-old --name reminder-registry registry:3
-docker rm reminder-registry-old
+docker rename calendar-notes-registry calendar-notes-registry-old
+docker stop calendar-notes-registry-old
+docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --volumes-from calendar-notes-registry-old --name calendar-notes-registry registry:3
+docker rm calendar-notes-registry-old
 ```
 Then repeat step 3, because the new container is not yet linked to the cluster.
 
@@ -43,17 +43,17 @@ Repeat this step after every cluster rebuild.
 
 Connect the registry to the kind network:
 ```sh
-docker network connect kind reminder-registry
+docker network connect kind calendar-notes-registry
 ```
 
 Create the folder that tells the cluster where the registry is:
 ```sh
-docker exec reminder-control-plane mkdir -p /etc/containerd/certs.d/localhost:5001
+docker exec calendar-notes-control-plane mkdir -p /etc/containerd/certs.d/localhost:5001
 ```
 
 Add the registry's address to it:
 ```sh
-docker exec reminder-control-plane sh -c 'echo "[host.\"http://reminder-registry:5000\"]" > /etc/containerd/certs.d/localhost:5001/hosts.toml'
+docker exec calendar-notes-control-plane sh -c 'echo "[host.\"http://calendar-notes-registry:5000\"]" > /etc/containerd/certs.d/localhost:5001/hosts.toml'
 ```
 
 ### 4. Check the registry
@@ -64,14 +64,14 @@ curl -s http://localhost:5001/v2/
 
 From inside the cluster:
 ```sh
-docker exec reminder-control-plane curl -s http://reminder-registry:5000/v2/
+docker exec calendar-notes-control-plane curl -s http://calendar-notes-registry:5000/v2/
 ```
 
 Both checks should print `{}`, which means the registry is up and reachable.
 
 Reaching the registry is not the same as pulling from it, so also check a real pull. This check needs a web image in the registry, so run it once one has been pushed. Ask the cluster to pull the web image, by the same address the desired state uses. Replace `<version>` with the version pinned in `base/kustomization.yaml`:
 ```sh
-docker exec reminder-control-plane crictl pull localhost:5001/reminder-web:<version>
+docker exec calendar-notes-control-plane crictl pull localhost:5001/calendar-notes-web:<version>
 ```
 
 The pull should print `Image is up to date for` followed by an image ID. That means the link from step 3 works and the cluster can pull images.
@@ -99,11 +99,11 @@ The last check should end with `✔ all checks passed`.
 Reference: https://fluxcd.io/flux/installation/
 
 ### 6. Point the sync agent at the desired state
-Flux reads the promoted desired state as a package in the local registry, named `reminder-manifest:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it.
+Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-manifest:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it.
 
 Publish the desired state as the promoted package:
 ```sh
-flux push artifact oci://localhost:5001/reminder-manifest:promoted --path=. --source=reminder-manifest --revision="$(git rev-parse --short HEAD)"
+flux push artifact oci://localhost:5001/calendar-notes-manifest:promoted --path=. --source=calendar-notes-manifest --revision="$(git rev-parse --short HEAD)"
 ```
 
 Tell Flux to follow it:
@@ -118,43 +118,43 @@ flux get all -A
 
 Both the `ocirepository` and the `kustomization` lines should show `True` under `READY`. The web app then answers at `localhost:8080`.
 
-Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-cluster address, `reminder-registry:5000`. `.sourceignore` keeps the package to `base/` and `prod/`.
+Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-cluster address, `calendar-notes-registry:5000`. `.sourceignore` keeps the package to `base/` and `prod/`.
 
 Reference: https://fluxcd.io/flux/cheatsheets/oci-artifacts/
 
 ### 7. Give the pipelines their access
-The pipelines get their own login, which can only create and wipe the test stack in the `reminder-test` namespace. It can't change the real stack or create namespaces. `cluster/pipeline-access.yaml` sets up the namespace, the login, what it may do, and its long-lived token. The namespace stays; only the stack inside it is created and wiped.
+The pipelines get their own login, which can only create and wipe the test stack in the `calendar-notes-test` namespace. It can't change the real stack or create namespaces. `cluster/pipeline-access.yaml` sets up the namespace, the login, what it may do, and its long-lived token. The namespace stays; only the stack inside it is created and wiped.
 
 Apply it once, with your admin login:
 ```sh
-kubectl --context kind-reminder apply -f cluster/pipeline-access.yaml
+kubectl --context kind-calendar-notes apply -f cluster/pipeline-access.yaml
 ```
 
 Build the pipelines' key file at `<key-file>`. Keep it outside the repo folders, so it can never be committed. First read the cluster's address and certificate, and the login's token:
 ```sh
-server="$(kubectl config view --raw --minify --context kind-reminder -o jsonpath='{.clusters[0].cluster.server}')"
-ca="$(kubectl config view --raw --minify --context kind-reminder -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
-token="$(kubectl --context kind-reminder -n reminder-test get secret pipeline-token -o jsonpath='{.data.token}' | base64 -d)"
+server="$(kubectl config view --raw --minify --context kind-calendar-notes -o jsonpath='{.clusters[0].cluster.server}')"
+ca="$(kubectl config view --raw --minify --context kind-calendar-notes -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+token="$(kubectl --context kind-calendar-notes -n calendar-notes-test get secret pipeline-token -o jsonpath='{.data.token}' | base64 -d)"
 ```
 
 Then write them into the key file, and make it readable by you only:
 ```sh
-kubectl --kubeconfig <key-file> config set-cluster kind-reminder --server="$server"
-kubectl --kubeconfig <key-file> config set clusters.kind-reminder.certificate-authority-data "$ca"
+kubectl --kubeconfig <key-file> config set-cluster kind-calendar-notes --server="$server"
+kubectl --kubeconfig <key-file> config set clusters.kind-calendar-notes.certificate-authority-data "$ca"
 kubectl --kubeconfig <key-file> config set-credentials pipeline --token="$token"
-kubectl --kubeconfig <key-file> config set-context kind-reminder --cluster=kind-reminder --user=pipeline --namespace=reminder-test
+kubectl --kubeconfig <key-file> config set-context kind-calendar-notes --cluster=kind-calendar-notes --user=pipeline --namespace=calendar-notes-test
 chmod 600 <key-file>
 ```
 
 Check what the key file can do:
 ```sh
-kubectl --kubeconfig <key-file> --context kind-reminder auth whoami
-kubectl --kubeconfig <key-file> --context kind-reminder -n reminder-test auth can-i create deployments
-kubectl --kubeconfig <key-file> --context kind-reminder -n reminder auth can-i patch deployments
-kubectl --kubeconfig <key-file> --context kind-reminder auth can-i create namespaces
+kubectl --kubeconfig <key-file> --context kind-calendar-notes auth whoami
+kubectl --kubeconfig <key-file> --context kind-calendar-notes -n calendar-notes-test auth can-i create deployments
+kubectl --kubeconfig <key-file> --context kind-calendar-notes -n calendar-notes auth can-i patch deployments
+kubectl --kubeconfig <key-file> --context kind-calendar-notes auth can-i create namespaces
 ```
 
-The first line should name `system:serviceaccount:reminder-test:pipeline`. The second should say `yes`, and the last two `no`.
+The first line should name `system:serviceaccount:calendar-notes-test:pipeline`. The second should say `yes`, and the last two `no`.
 
 Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 
@@ -162,8 +162,8 @@ Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
-- `prod/`: the real stack. It builds on `base/` and sets two things: the `reminder` namespace, and node port 30080, which is `localhost:8080`.
-- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `reminder-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `reminder-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
+- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`.
+- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
 The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`. Stacks build on `base/`, never on each other.
@@ -182,7 +182,7 @@ kubectl apply --dry-run=client -k prod
 Each line of the output should end with `(dry run)`, with no errors.
 
 ### Check the test stack
-Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `reminder` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace:
+Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace:
 ```sh
 kubectl kustomize test
 diff <(kubectl kustomize prod) <(kubectl kustomize test)
@@ -200,9 +200,9 @@ It does four things, in order:
 1. Wipes any test stack left over from an earlier run that was stopped.
 2. Creates the test stack from `test/`, and waits up to 2 minutes for the web app to be up. It then waits up to 30 more seconds for `localhost:8081` to answer, because the address starts reaching the app a few seconds after the cluster reports it up.
 3. Runs the command.
-4. Wipes the test stack, whether the command passed, failed or was stopped with Ctrl-C. The `reminder-test` namespace stays.
+4. Wipes the test stack, whether the command passed, failed or was stopped with Ctrl-C. The `calendar-notes-test` namespace stays.
 
-The script ends with the command's own result, or with 3 when the test stack could not be wiped or created. It always uses the `kind-reminder` cluster, so another cluster set as the default is never touched. Without `PIPELINE_KUBECONFIG` it stops, rather than use the default login. The pipelines' login can't reach the real stack.
+The script ends with the command's own result, or with 3 when the test stack could not be wiped or created. It always uses the `kind-calendar-notes` cluster, so another cluster set as the default is never touched. Without `PIPELINE_KUBECONFIG` it stops, rather than use the default login. The pipelines' login can't reach the real stack.
 
 The key file only covers the script's own steps. The command itself runs with your usual settings, so a kubectl call inside it uses your default login, which may be able to change the real stack.
 
@@ -212,7 +212,7 @@ KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <comm
 ```
 
 ## Pipeline
-`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the `reminder-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
+`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the `calendar-notes-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
 WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
@@ -223,9 +223,9 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
-- **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `reminder-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
+- **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `calendar-notes-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
 - **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
-- **Image cleanup:** removes the `reminder-web` image whose tests failed in this run from the local registry, unless a release set names it. Then it frees its disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
+- **Image cleanup:** removes the `calendar-notes-web` image whose tests failed in this run from the local registry, unless a release set names it. Then it frees its disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
 
 Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
 
@@ -251,14 +251,14 @@ A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is 
 ### Test branches
 Every change reaches `main` through a test branch, named `test/<name>`:
 
-- **Test version:** the `reminder-web` pipeline makes a `test/web-<version>` branch for each new web version, in this repo's folder, and its commit starts a run. The `reminder-web` pipeline refuses to send one while this folder has uncommitted changes.
+- **Test version:** the `calendar-notes-web` pipeline makes a `test/web-<version>` branch for each new web version, in this repo's folder, and its commit starts a run. The `calendar-notes-web` pipeline refuses to send one while this folder has uncommitted changes.
 - **Config change:** when the work is ready, make a `test/config-<name>` branch from it. Each commit on it starts a run.
 
 `main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and `main` matches the newest release set. A change is tested with the versions on `main`.
 
 ### Versions and release sets
 - **Version:** `VERSION` holds the major and minor number, such as `0.1`, which is changed by hand. Each passing run gets the next patch number, one higher than the newest release set. A version is never reused.
-- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `reminder-manifest` and `reminder-web` versions that passed together. It is the only record of the version.
+- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `calendar-notes-manifest` and `calendar-notes-web` versions that passed together. It is the only record of the version.
 
 To list the release sets, newest first, with what each one holds:
 ```sh
@@ -266,13 +266,13 @@ git tag --list 'release/*' --sort=-version:refname -n5
 ```
 
 ### Image cleanup
-Image cleanup only touches the `reminder-web` images. The `reminder-manifest:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
+Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-manifest:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
 
 It removes only the version this run tested, and only when its tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
 
-Two versions can share one image: Docker's build cache gives a web commit that leaves the built web image unchanged the same image as an earlier version, and removing an image removes every version on it. So the `reminder-web` pipeline asks the registry before each push, and records in each test version's "Pin web version <version>" commit whether its image is new (see the `reminder-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `Image:` line of that commit. A version whose commit says `Image already in the registry`, or that has no `Image:` line, keeps its image. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
+Two versions can share one image: Docker's build cache gives a web commit that leaves the built web image unchanged the same image as an earlier version, and removing an image removes every version on it. So the `calendar-notes-web` pipeline asks the registry before each push, and records in each test version's "Pin web version <version>" commit whether its image is new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `Image:` line of that commit. A version whose commit says `Image already in the registry`, or that has no `Image:` line, keeps its image. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
 
-Garbage collect removes only the layers that no image points to. It runs while no other `reminder-manifest` run can start, but a `reminder-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
+Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-manifest` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
 
 To use a kubectl that is not on the PATH, name it in `KUBECTL`. A docker that is not on the PATH goes in `DOCKER` the same way:
 ```sh
@@ -296,12 +296,12 @@ flux get kustomizations -A
 
 Flux runs the check again at each sync, which is every 10 minutes or whenever the promoted package changes. To run it now:
 ```sh
-flux reconcile kustomization reminder-prod --with-source
+flux reconcile kustomization calendar-notes-prod --with-source
 ```
 
 See whether the app is up right now:
 ```sh
-kubectl -n reminder get pods
+kubectl -n calendar-notes get pods
 ```
 
 `1/1` under `READY` means the app answers. `0/1` means it doesn't.

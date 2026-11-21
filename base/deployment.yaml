@@ -2,24 +2,24 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: reminder-web
+  name: calendar-notes-web
   labels:
-    app.kubernetes.io/name: reminder-web
+    app.kubernetes.io/name: calendar-notes-web
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: reminder-web
+      app.kubernetes.io/name: calendar-notes-web
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: reminder-web
+        app.kubernetes.io/name: calendar-notes-web
     spec:
       containers:
         - name: web
           # No version here on purpose. The one exact version is pinned in
           # base/kustomization.yaml, so every stack runs the same one.
-          image: localhost:5001/reminder-web
+          image: localhost:5001/calendar-notes-web
           ports:
             - name: http
               containerPort: 80

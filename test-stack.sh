@@ -32,7 +32,7 @@ fi
 readonly kubeconfig="$PIPELINE_KUBECONFIG"
 
 # Always this project's cluster, as named in the key file.
-readonly context="kind-reminder"
+readonly context="kind-calendar-notes"
 
 # The test stack's address on this machine. Node port 30081 is mapped to it in cluster/kind-config.yaml.
 readonly test_address="http://localhost:8081"
@@ -62,7 +62,7 @@ wait_for_address() {
 # create_stack: creates the test stack, waits up to 2 minutes for the web app to be up, then waits for its address to answer.
 create_stack() {
   kube apply -k test || return 1
-  kube -n reminder-test rollout status deployment/reminder-web --timeout=2m || return 1
+  kube -n calendar-notes-test rollout status deployment/calendar-notes-web --timeout=2m || return 1
   wait_for_address
 }
 

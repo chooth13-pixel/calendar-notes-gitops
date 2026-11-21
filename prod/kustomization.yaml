@@ -2,7 +2,7 @@
 # The web version comes from base/kustomization.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: reminder
+namespace: calendar-notes
 resources:
   - namespace.yaml
   - ../base
@@ -11,7 +11,7 @@ patches:
   # This address must never change: browser data is tied to it.
   - target:
       kind: Service
-      name: reminder-web
+      name: calendar-notes-web
     patch: |-
       - op: add
         path: /spec/ports/0/nodePort

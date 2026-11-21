@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The reminder-manifest pipeline. Stages run fastest first, and a failing stage stops the run.
+# The calendar-notes-manifest pipeline. Stages run fastest first, and a failing stage stops the run.
 #
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>),
 #                        everything is committed, and main has not moved past it.
@@ -33,7 +33,7 @@ readonly run_start=$SECONDS
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
 
-# The reminder-web repo folder, where the end-to-end tests live. Checked by the integration run.
+# The calendar-notes-web repo folder, where the end-to-end tests live. Checked by the integration run.
 readonly web_repo="${WEB_REPO:-}"
 
 # The test stack's address on this machine, as in test-stack.sh.
@@ -41,8 +41,8 @@ readonly test_address="http://localhost:8081"
 
 # The lock that keeps pipeline runs one at a time, and the temporary checkout of the tests.
 # Both live in the system's temp folder, outside the repos.
-readonly lock_dir="${TMPDIR:-/tmp}/reminder-integration.lock"
-readonly tests_dir="${TMPDIR:-/tmp}/reminder-integration-tests"
+readonly lock_dir="${TMPDIR:-/tmp}/calendar-notes-integration.lock"
+readonly tests_dir="${TMPDIR:-/tmp}/calendar-notes-integration-tests"
 
 # Files in the lock, so each lasts only as long as the run that holds it.
 # failed_mark names the web version whose tests failed in this run. cleanup_mark shows image cleanup has started.
@@ -53,8 +53,8 @@ readonly removal_file="$lock_dir/image-to-remove"
 
 # The local image registry, the web images' repository in it, and the container it runs in.
 readonly registry="localhost:5001"
-readonly web_images="reminder-web"
-readonly registry_container="reminder-registry"
+readonly web_images="calendar-notes-web"
+readonly registry_container="calendar-notes-registry"
 
 # The docker to use. DOCKER can name another one, such as a copy that is not on the PATH.
 readonly docker="${DOCKER:-docker}"
@@ -209,7 +209,7 @@ remove_tests() {
 }
 
 # checkout_tests: checks out the tests of one web version, at its tag, in a temporary git worktree.
-# A worktree is a second checkout that shares the repo, so the reminder-web folder itself is not touched.
+# A worktree is a second checkout that shares the repo, so the calendar-notes-web folder itself is not touched.
 # Use it as: checkout_tests "<version>"
 checkout_tests() {
   local version=$1
@@ -299,8 +299,8 @@ show_new_version() {
 # Use it as: record_release_set "<version>" "<web version>"
 record_release_set() {
   local version=$1 web_version=$2
-  git tag -a "release/$version" -m "Release set $version" -m "reminder-manifest: $version" -m "reminder-web: $web_version" || return 1
-  echo "Release set release/$version: reminder-manifest $version, reminder-web $web_version."
+  git tag -a "release/$version" -m "Release set $version" -m "calendar-notes-manifest: $version" -m "calendar-notes-web: $web_version" || return 1
+  echo "Release set release/$version: calendar-notes-manifest $version, calendar-notes-web $web_version."
 }
 
 # move_main: moves main forward to the current commit.
@@ -327,9 +327,9 @@ release_of_commit() {
 ## Image cleanup
 
 # released_web_versions: prints each web version that a release set names, one per line.
-# "%(contents)" is a tag's message, which has a line such as "reminder-web: 0.1.10".
+# "%(contents)" is a tag's message, which has a line such as "calendar-notes-web: 0.1.10".
 released_web_versions() {
-  git for-each-ref --format='%(contents)' 'refs/tags/release/*' | awk '$1 == "reminder-web:" { print $2 }' | sort -u
+  git for-each-ref --format='%(contents)' 'refs/tags/release/*' | awk '$1 == "calendar-notes-web:" { print $2 }' | sort -u
 }
 
 # is_released: succeeds when a release set names the web version.

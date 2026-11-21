@@ -8,21 +8,21 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: reminder-test
+  name: calendar-notes-test
 ---
 # The pipelines' login.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: pipeline
-  namespace: reminder-test
+  namespace: calendar-notes-test
 ---
 # What the login may do, in the test namespace only.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: pipeline
-  namespace: reminder-test
+  namespace: calendar-notes-test
 rules:
   # Create, change and wipe the test stack: the web app's Deployment and Service.
   - apiGroups: ["apps"]
@@ -44,11 +44,11 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: pipeline
-  namespace: reminder-test
+  namespace: calendar-notes-test
 subjects:
   - kind: ServiceAccount
     name: pipeline
-    namespace: reminder-test
+    namespace: calendar-notes-test
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -60,7 +60,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: pipeline-token
-  namespace: reminder-test
+  namespace: calendar-notes-test
   annotations:
     kubernetes.io/service-account.name: pipeline
 type: kubernetes.io/service-account-token

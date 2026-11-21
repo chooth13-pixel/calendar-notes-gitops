@@ -5,7 +5,7 @@
 # pipelines' access in cluster/pipeline-access.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: reminder-test
+namespace: calendar-notes-test
 resources:
   - ../base
 patches:
@@ -13,7 +13,7 @@ patches:
   # A separate address keeps test data apart from real events.
   - target:
       kind: Service
-      name: reminder-web
+      name: calendar-notes-web
     patch: |-
       - op: add
         path: /spec/ports/0/nodePort
