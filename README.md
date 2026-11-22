@@ -285,10 +285,7 @@ The newest release set is the first one this lists (see Versions and release set
 git tag --list 'release/*' --sort=-version:refname
 ```
 
-To promote any other release set, such as an earlier one for a rollback, name it. The folder stays where it is:
-```sh
-./promote.sh release/<version>
-```
+To go back to an earlier release set, see Rollback below.
 
 > **Note: tools not on the PATH.** The script finds flux and kubectl on the PATH. To use copies kept elsewhere, name them in `FLUX` and `KUBECTL`:
 > ```sh
@@ -312,6 +309,20 @@ To see what is live:
 ```sh
 git tag --points-at promoted
 ```
+
+### Rollback
+A rollback promotes an earlier release set again, and the sync agent applies it. Roll back when the health check fails after a promotion (see Health check below), or when the live version misbehaves. It starts no pipeline run, because the release set was already tested, and the app keeps the same address.
+
+1. Find the release set to go back to: the one just below the live set in the list of release sets. Release sets below `0.2` are retired, and `promote.sh` refuses them.
+   ```sh
+   git tag --points-at promoted
+   git tag --list 'release/*' --sort=-version:refname
+   ```
+2. Promote it by name, from `main`:
+   ```sh
+   ./promote.sh release/<version>
+   ```
+3. Check the cluster's status again (see Check the cluster's status below).
 
 ### Image cleanup
 Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-manifest:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
