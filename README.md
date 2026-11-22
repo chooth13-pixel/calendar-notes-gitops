@@ -101,14 +101,15 @@ Reference: https://fluxcd.io/flux/installation/
 ### 6. Point the sync agent at the desired state
 Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-manifest:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it.
 
-Publish the desired state as the promoted package:
-```sh
-flux push artifact oci://localhost:5001/calendar-notes-manifest:promoted --path=. --source=calendar-notes-manifest --revision="$(git rev-parse --short HEAD)"
-```
-
 Tell Flux to follow it:
 ```sh
 kubectl apply -f sync/
+```
+
+Then promote the newest release set, which is on `main` after the first passing run (see Promotion below):
+```sh
+git switch main
+./promote.sh
 ```
 
 Check that Flux has applied it:
@@ -206,16 +207,21 @@ The script ends with the command's own result, or with 3 when the test stack cou
 
 The key file only covers the script's own steps. The command itself runs with your usual settings, so a kubectl call inside it uses your default login, which may be able to change the real stack.
 
-To use a kubectl that is not on the PATH, name it in `KUBECTL`:
-```sh
-KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
-```
+> **Note: tools not on the PATH.** The script finds kubectl on the PATH. To use a copy kept elsewhere, name it in `KUBECTL`:
+> ```sh
+> KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
+> ```
 
 ## Pipeline
 `pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the `calendar-notes-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
 WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
+
+> **Note: tools not on the PATH.** The pipeline finds kubectl and docker on the PATH. To use copies kept elsewhere, name them in `KUBECTL` and `DOCKER`:
+> ```sh
+> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
+> ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 
@@ -239,12 +245,16 @@ git config core.hooksPath .githooks
 
 The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
 
-A run started by a hook takes `WEB_REPO`, `PIPELINE_KUBECONFIG` and `KUBECTL` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed. `KUBECTL` is only needed for a kubectl that is not on the PATH:
+A run started by a hook takes `WEB_REPO`, `PIPELINE_KUBECONFIG` and `KUBECTL` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
 ```sh
 git config pipeline.webRepo <web-repo>
 git config pipeline.kubeconfig <key-file>
-git config pipeline.kubectl <tools-dir>/kubectl
 ```
+
+> **Note: tools not on the PATH.** A run finds kubectl on the PATH. To use a copy kept elsewhere, set it once in git config too:
+> ```sh
+> git config pipeline.kubectl <tools-dir>/kubectl
+> ```
 
 A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is only behind, makes no commit, so it is not refused. Only the pipeline should move `main`.
 
@@ -265,6 +275,35 @@ To list the release sets, newest first, with what each one holds:
 git tag --list 'release/*' --sort=-version:refname -n5
 ```
 
+### Promotion
+`promote.sh` makes a release set the new desired state, so it becomes what runs in the real stack. It is the only way to change the real stack, and it starts no pipeline run. It promotes the release set on the current commit, so check that release set out first. On `main` after a passing run, that is the newest one:
+```sh
+./promote.sh
+```
+
+> **Note: tools not on the PATH.** The script finds flux and kubectl on the PATH. To use copies kept elsewhere, name them in `FLUX` and `KUBECTL`:
+> ```sh
+> FLUX=<tools-dir>/flux KUBECTL=<tools-dir>/kubectl ./promote.sh
+> ```
+
+The script uses the admin login to the real cluster, the `kind-calendar-notes` context. Its steps, in order:
+
+- **Release set:** the current commit has a `release/*` tag, from `0.2` on. Older release sets are retired, because their web images are gone from the registry.
+- **What's live:** the `promoted` package's label names the release set running now. The local `promoted` git tag should name the same one. If it doesn't, a warning says so.
+- **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed.
+- **Push:** checks the release set out in a temporary git worktree in the system's temp folder, and pushes it as the `promoted` package, labelled with the release set and its commit, such as `release/0.2.1@sha1:<commit>`. Uncommitted changes in this folder never get in. `.sourceignore` keeps the package to `base/` and `prod/`.
+- **Record:** only after the push worked, the local `promoted` git tag moves to the release set, so git records what is live. A failed push changes nothing.
+- **Sync:** Flux fetches and applies the package now, and the script waits up to 3 minutes until Flux has applied it and the web app is up.
+
+The temporary worktree is removed whenever the script ends: pass, fail or Ctrl-C. A passing promotion ends with `Promotion passed`.
+
+Only `promote.sh` should push the `promoted` package. A package pushed another way leaves the `promoted` git tag out of step with what runs, until the next promotion.
+
+To see what is live:
+```sh
+git tag --points-at promoted
+```
+
 ### Image cleanup
 Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-manifest:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
 
@@ -273,11 +312,6 @@ It removes only the version this run tested, and only when its tests failed. Eve
 Two versions can share one image: Docker's build cache gives a web commit that leaves the built web image unchanged the same image as an earlier version, and removing an image removes every version on it. So the `calendar-notes-web` pipeline asks the registry before each push, and records in each test version's "Pin web version <version>" commit whether its image is new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `Image:` line of that commit. A version whose commit says `Image already in the registry`, or that has no `Image:` line, keeps its image. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
 
 Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-manifest` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
-
-To use a kubectl that is not on the PATH, name it in `KUBECTL`. A docker that is not on the PATH goes in `DOCKER` the same way:
-```sh
-KUBECTL=<tools-dir>/kubectl WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
-```
 
 ## Health check
 After each sync, a health check confirms the web app is up. It has two parts:
