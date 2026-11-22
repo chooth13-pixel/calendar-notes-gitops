@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Promotes the release set on the current commit: it becomes the desired state that the sync agent follows, and so what runs in the real stack. Steps run in order, and a failing step stops the promotion.
+# Promotes a release set: it becomes the desired state that the sync agent follows, and so what runs in the real stack. Steps run in order, and a failing step stops the promotion.
 #
-#   Release set:  the current commit has a release set tag (release/<version>), from 0.2 on. Sets from before 0.2 are retired.
+#   Release set:  the release set named as the argument, such as release/0.2.1, from 0.2 on. Sets from before 0.2 are retired.
+#                 Run it from main, so the newest copy of this script, with all its checks, promotes any release set. The folder never moves.
 #   What's live:  the promoted package's label names the release set running now. The local "promoted" git tag should name the same one.
 #   Confirm:      shows the release set running now and the one to promote, with their versions, and asks y/N.
 #   Push:         checks the release set out in a temporary git worktree, and pushes it as the promoted package. Uncommitted changes never get in.
@@ -47,9 +48,12 @@ readonly worktree_dir="${TMPDIR:-/tmp}/calendar-notes-promote"
 # The local git tag that records what is live.
 readonly live_tag="promoted"
 
-# The release set on the current commit, if any, and the commit itself.
-readonly release="$(git tag --points-at HEAD --list 'release/*' | head -n 1)"
-readonly current_commit="$(git rev-parse HEAD)"
+# The release set to promote, named as the argument.
+# Use it as: ./promote.sh release/<version>
+readonly release="${1:-}"
+
+# The commit the release set is on, or nothing when it is not a release set tag.
+readonly release_commit="$(git rev-parse --verify --quiet "refs/tags/$release^{commit}")"
 
 ## Steps
 
@@ -80,12 +84,13 @@ run_stage() {
 
 ## Release set
 
-# check_release: fails unless the current commit has a release set tag.
-# Use it as: check_release "<release set>"
+# check_release: fails unless the name is a release set tag, such as release/0.2.1.
+# Use it as: check_release "<release set>" "<its commit>"
 check_release() {
-  local name=$1
-  [ -n "$name" ] && { echo "The current commit is release set $name."; return 0; }
-  echo "The current commit has no release set tag. Check out a release set, such as main after a passing run, or release/<version>."
+  local name=$1 target=$2
+  [ -n "$name" ] || { echo "Name the release set to promote, as in ./promote.sh release/<version>. git tag --list 'release/*' lists them."; return 1; }
+  [[ "$name" == release/* && -n "$target" ]] && { echo "Release set to promote: $name."; return 0; }
+  echo "$name is not a release set. git tag --list 'release/*' lists them."
   return 1
 }
 
@@ -226,7 +231,7 @@ check_applied() {
 # Use it as: run_stage "<name>" release_set_check
 release_set_check() {
   local stage_name=$1
-  step "$stage_name" "Find the release set" check_release "$release"
+  step "$stage_name" "Find the release set" check_release "$release" "$release_commit"
   step "$stage_name" "Check it is not retired" check_supported "$release"
 }
 
@@ -246,14 +251,14 @@ confirm_stage() {
 # Use it as: run_stage "<name>" push_stage
 push_stage() {
   local stage_name=$1
-  step "$stage_name" "Check out the release set" make_worktree "$current_commit"
-  step "$stage_name" "Push the promoted package" push_package "$release" "$current_commit"
+  step "$stage_name" "Check out the release set" make_worktree "$release_commit"
+  step "$stage_name" "Push the promoted package" push_package "$release" "$release_commit"
 }
 
 # Use it as: run_stage "<name>" record_stage
 record_stage() {
   local stage_name=$1
-  step "$stage_name" "Move the promoted tag" move_live_tag "$release" "$current_commit"
+  step "$stage_name" "Move the promoted tag" move_live_tag "$release" "$release_commit"
 }
 
 # Use it as: run_stage "<name>" sync_stage

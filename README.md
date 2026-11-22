@@ -106,10 +106,9 @@ Tell Flux to follow it:
 kubectl apply -f sync/
 ```
 
-Then promote the newest release set, which is on `main` after the first passing run (see Promotion below):
+Then promote the newest release set, made by the first passing run (see Promotion below):
 ```sh
-git switch main
-./promote.sh
+./promote.sh release/<version>
 ```
 
 Check that Flux has applied it:
@@ -276,19 +275,29 @@ git tag --list 'release/*' --sort=-version:refname -n5
 ```
 
 ### Promotion
-`promote.sh` makes a release set the new desired state, so it becomes what runs in the real stack. It is the only way to change the real stack, and it starts no pipeline run. It promotes the release set on the current commit, so check that release set out first. On `main` after a passing run, that is the newest one:
+`promote.sh` makes a release set the new desired state, so it becomes what runs in the real stack. It is the only way to change the real stack, and it starts no pipeline run. Run it from `main`, so the newest copy of the script, with all its checks, does the promotion. Name the release set to promote, whether the newest one or an earlier one for a rollback. The folder stays where it is:
 ```sh
-./promote.sh
+./promote.sh release/<version>
+```
+
+The newest release set is the first one this lists (see Versions and release sets above):
+```sh
+git tag --list 'release/*' --sort=-version:refname
+```
+
+To promote any other release set, such as an earlier one for a rollback, name it. The folder stays where it is:
+```sh
+./promote.sh release/<version>
 ```
 
 > **Note: tools not on the PATH.** The script finds flux and kubectl on the PATH. To use copies kept elsewhere, name them in `FLUX` and `KUBECTL`:
 > ```sh
-> FLUX=<tools-dir>/flux KUBECTL=<tools-dir>/kubectl ./promote.sh
+> FLUX=<tools-dir>/flux KUBECTL=<tools-dir>/kubectl ./promote.sh release/<version>
 > ```
 
 The script uses the admin login to the real cluster, the `kind-calendar-notes` context. Its steps, in order:
 
-- **Release set:** the current commit has a `release/*` tag, from `0.2` on. Older release sets are retired, because their web images are gone from the registry.
+- **Release set:** the named release set is a `release/*` tag from `0.2` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired, because their web images are gone from the registry.
 - **What's live:** the `promoted` package's label names the release set running now. The local `promoted` git tag should name the same one. If it doesn't, a warning says so.
 - **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed.
 - **Push:** checks the release set out in a temporary git worktree in the system's temp folder, and pushes it as the `promoted` package, labelled with the release set and its commit, such as `release/0.2.1@sha1:<commit>`. Uncommitted changes in this folder never get in. `.sourceignore` keeps the package to `base/` and `prod/`.
