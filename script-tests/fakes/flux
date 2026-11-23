@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for flux in the script tests. It records the call and passes.
+echo "flux $*" >> "$FAKE_LOG"

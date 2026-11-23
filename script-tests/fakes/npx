@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for npx in the script tests. It records the call and passes.
+echo "npx $*" >> "$FAKE_LOG"

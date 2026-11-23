@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# A stand-in for kubectl in the script tests. It records the call and passes.
+# Asked for the revision the sync agent last applied, it answers with the package fingerprint that the stand-in curl gives, so the promotion sees its own package applied.
+echo "kubectl $*" >> "$FAKE_LOG"
+[[ "$*" == *lastAppliedRevision* ]] && echo "promoted@sha256:package"
+exit 0
