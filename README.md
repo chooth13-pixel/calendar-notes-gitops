@@ -1,4 +1,4 @@
-# calendar-notes-manifest
+# calendar-notes-gitops
 
 How the web app runs. It holds the cluster's desired state (GitOps).
 
@@ -99,7 +99,7 @@ The last check should end with `✔ all checks passed`.
 Reference: https://fluxcd.io/flux/installation/
 
 ### 6. Point the sync agent at the desired state
-Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-manifest:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it.
+Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-gitops:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it.
 
 Tell Flux to follow it:
 ```sh
@@ -267,7 +267,7 @@ Every change reaches `main` through a test branch, named `test/<name>`:
 
 ### Versions and release sets
 - **Version:** `VERSION` holds the major and minor number, such as `0.1`, which is changed by hand. Each passing run gets the next patch number, one higher than the newest release set. A version is never reused.
-- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `calendar-notes-manifest` and `calendar-notes-web` versions that passed together. It is the only record of the version.
+- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `calendar-notes-gitops` and `calendar-notes-web` versions that passed together. It is the only record of the version.
 
 To list the release sets, newest first, with what each one holds:
 ```sh
@@ -325,13 +325,13 @@ A rollback promotes an earlier release set again, and the sync agent applies it.
 3. Check the cluster's status again (see Check the cluster's status below).
 
 ### Image cleanup
-Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-manifest:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
+Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-gitops:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
 
 It removes only the version this run tested, and only when its tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
 
 Two versions can share one image: Docker's build cache gives a web commit that leaves the built web image unchanged the same image as an earlier version, and removing an image removes every version on it. So the `calendar-notes-web` pipeline asks the registry before each push, and records in each test version's "Pin web version <version>" commit whether its image is new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `Image:` line of that commit. A version whose commit says `Image already in the registry`, or that has no `Image:` line, keeps its image. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
 
-Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-manifest` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
+Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-gitops` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
 
 ## Health check
 After each sync, a health check confirms the web app is up. It has two parts:

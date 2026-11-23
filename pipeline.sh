@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The calendar-notes-manifest pipeline. Stages run fastest first, and a failing stage stops the run.
+# The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>),
 #                        everything is committed, and main has not moved past it.
@@ -299,8 +299,8 @@ show_new_version() {
 # Use it as: record_release_set "<version>" "<web version>"
 record_release_set() {
   local version=$1 web_version=$2
-  git tag -a "release/$version" -m "Release set $version" -m "calendar-notes-manifest: $version" -m "calendar-notes-web: $web_version" || return 1
-  echo "Release set release/$version: calendar-notes-manifest $version, calendar-notes-web $web_version."
+  git tag -a "release/$version" -m "Release set $version" -m "calendar-notes-gitops: $version" -m "calendar-notes-web: $web_version" || return 1
+  echo "Release set release/$version: calendar-notes-gitops $version, calendar-notes-web $web_version."
 }
 
 # move_main: moves main forward to the current commit.

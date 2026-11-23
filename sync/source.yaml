@@ -4,11 +4,11 @@
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
 metadata:
-  name: calendar-notes-manifest
+  name: calendar-notes-gitops
   namespace: flux-system
 spec:
   interval: 1m
-  url: oci://calendar-notes-registry:5000/calendar-notes-manifest
+  url: oci://calendar-notes-registry:5000/calendar-notes-gitops
   ref:
     # The one tag the sync agent follows. Only promotion moves it.
     tag: promoted

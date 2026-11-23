@@ -9,7 +9,7 @@ spec:
   interval: 10m
   sourceRef:
     kind: OCIRepository
-    name: calendar-notes-manifest
+    name: calendar-notes-gitops
   path: ./prod
   # Remove from the cluster whatever is removed from the desired state.
   prune: true

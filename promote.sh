@@ -32,11 +32,11 @@ readonly context="kind-calendar-notes"
 
 # The local image registry, and the promoted package in it, which the sync agent follows (see sync/source.yaml).
 readonly registry="localhost:5001"
-readonly package="calendar-notes-manifest"
+readonly package="calendar-notes-gitops"
 readonly package_tag="promoted"
 
 # The sync agent's source and apply objects in the cluster (see sync/).
-readonly flux_source="calendar-notes-manifest"
+readonly flux_source="calendar-notes-gitops"
 readonly flux_apply="calendar-notes-prod"
 
 # How long to wait for the sync agent to apply the package and see the app up. Its own health check waits up to 2 minutes.
@@ -107,7 +107,7 @@ check_supported() {
 # Use it as: set_versions "<release set>"
 set_versions() {
   local name=$1 found
-  found=$(git tag --list "$name" --format='%(contents)' | grep -E '^calendar-notes-(manifest|web): ' | paste -sd ',' - | sed 's/,/, /')
+  found=$(git tag --list "$name" --format='%(contents)' | grep -E '^calendar-notes-(manifest|gitops|web): ' | paste -sd ',' - | sed 's/,/, /')
   echo "${found:-versions not recorded}"
 }
 
