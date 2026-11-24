@@ -1,4 +1,4 @@
-# Shared setup for the script tests: the bats helpers, the stand-in tools, and throwaway repos.
+# Shared setup for the script tests: the bats helpers, the mock tools, and throwaway repos.
 
 # "run --separate-stderr" needs bats 1.5.0 or newer.
 bats_require_minimum_version 1.5.0
@@ -6,7 +6,7 @@ bats_require_minimum_version 1.5.0
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
 
-# use_fakes: puts the stand-in tools in script-tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, npm and npx. Each call is written to a log file. The change ends with the test.
+# use_fakes: puts the mock tools in script-tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, npm and npx. Each call is written to a log file. The change ends with the test.
 use_fakes() {
   export PATH="$BATS_TEST_DIRNAME/fakes:$PATH"
   export FAKE_LOG="$BATS_TEST_TMPDIR/calls.log"
@@ -78,7 +78,7 @@ set_test_branch() {
   git -C "$GITOPS" commit --quiet --all --message "Pin web version $version" --message "$note"
 }
 
-# stub_e2e_result: sets the exit code of the end-to-end tests that the stand-in npm runs: 0 when they pass, 1 when they fail.
+# stub_e2e_result: sets the exit code of the end-to-end tests that the mock npm runs: 0 when they pass, 1 when they fail.
 # Use it as: stub_e2e_result <code>
 stub_e2e_result() {
   local code=$1

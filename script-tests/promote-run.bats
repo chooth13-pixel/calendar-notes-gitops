@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for promote.sh: each test runs the whole script in a throwaway gitops repo, with stand-in tools for flux, kubectl and curl. They check the happy path of a promotion, plus the refusal of a rejected release set. The layout follows TESTS.md.
+# Behavioral tests for promote.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for flux, kubectl and curl. They check the happy path of a promotion, plus the refusal of a rejected release set. The layout follows TESTS.md.
 
 load helpers
 
