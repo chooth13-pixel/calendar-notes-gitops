@@ -62,6 +62,13 @@ set_release_set() {
   git -C "$GITOPS" tag -a "release/$version" -m "Release set $version" -m "calendar-notes-gitops: $version" -m "calendar-notes-web: $web_version"
 }
 
+# set_rejected: marks a release set of the throwaway gitops repo rejected, with the tag a person makes by hand: rejected/<version> on the same commit, with the reason as its message.
+# Use it as: set_rejected "<gitops version>" "<reason>"
+set_rejected() {
+  local version=$1 reason=$2
+  git -C "$GITOPS" tag -a "rejected/$version" -m "$reason" "release/$version^{}"
+}
+
 # set_test_branch: makes a test branch from main in the throwaway gitops repo, and commits a pinned web version on it, as the web pipeline does: "Pin web version <version>" with the image line in the message.
 # Use it as: set_test_branch "<web version>" "<image line>"
 set_test_branch() {

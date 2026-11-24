@@ -2,7 +2,7 @@
 #
 # Promotes a release set: it becomes the desired state that the sync agent follows, and so what runs in the real stack. Steps run in order, and a failing step stops the promotion.
 #
-#   Release set:  the release set named as the argument, such as release/0.2.1, from 0.2 on. Sets from before 0.2 are retired.
+#   Release set:  the release set named as the argument, such as release/0.2.1, from 0.2 on. Sets from before 0.2 are retired, and a set marked rejected by a rejected/<version> tag is refused.
 #                 Run it from main, so the newest copy of this script, with all its checks, promotes any release set. The folder never moves.
 #   What's live:  the promoted package's label names the release set running now. The local "promoted" git tag should name the same one.
 #   Confirm:      shows the release set running now and the one to promote, with their versions, and asks y/N.
@@ -100,6 +100,16 @@ check_supported() {
   local name=$1
   awk -F. -v v="${name#release/}" 'BEGIN { split(v, p, "."); exit !(p[1] > 0 || p[2] >= 2) }' && return 0
   echo "$name is from before 0.2. Those release sets are retired: their web images are gone from the registry."
+  return 1
+}
+
+# check_not_rejected: fails for a release set marked rejected by a rejected/<version> tag, and prints the reason from that tag's message.
+# Use it as: check_not_rejected "<release set>"
+check_not_rejected() {
+  local name=$1 mark="rejected/${1#release/}" reason
+  git rev-parse --verify --quiet "refs/tags/$mark" > /dev/null || { echo "$name is not rejected."; return 0; }
+  reason=$(git tag --list "$mark" --format='%(contents:subject)')
+  echo "$name is rejected ($mark): ${reason:-no reason given}. A rejected release set is never promoted. git tag --list 'rejected/*' -n1 lists them."
   return 1
 }
 
@@ -233,6 +243,7 @@ release_set_check() {
   local stage_name=$1
   step "$stage_name" "Find the release set" check_release "$release" "$release_commit"
   step "$stage_name" "Check it is not retired" check_supported "$release"
+  step "$stage_name" "Check it is not rejected" check_not_rejected "$release"
 }
 
 # Use it as: run_stage "<name>" whats_live

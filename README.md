@@ -294,7 +294,7 @@ To go back to an earlier release set, see Rollback below.
 
 The script uses the admin login to the real cluster, the `kind-calendar-notes` context. Its steps, in order:
 
-- **Release set:** the named release set is a `release/*` tag from `0.2` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired, because their web images are gone from the registry.
+- **Release set:** the named release set is a `release/*` tag from `0.2` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired, because their web images are gone from the registry. A release set marked rejected is refused, and its reason is shown (see Reject a release set below).
 - **What's live:** the `promoted` package's label names the release set running now. The local `promoted` git tag should name the same one. If it doesn't, a warning says so.
 - **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed.
 - **Push:** checks the release set out in a temporary git worktree in the system's temp folder, and pushes it as the `promoted` package, labelled with the release set and its commit, such as `release/0.2.1@sha1:<commit>`. Uncommitted changes in this folder never get in. `.sourceignore` keeps the package to `base/` and `prod/`.
@@ -313,16 +313,36 @@ git tag --points-at promoted
 ### Rollback
 A rollback promotes an earlier release set again, and the sync agent applies it. Roll back when the health check fails after a promotion (see Health check below), or when the live version misbehaves. It starts no pipeline run, because the release set was already tested, and the app keeps the same address.
 
-1. Find the release set to go back to: the one just below the live set in the list of release sets. Release sets below `0.2` are retired, and `promote.sh` refuses them.
+1. Find the release set to go back to: the newest one below the live set in the list of release sets that isn't rejected. Release sets below `0.2` are retired, and rejected ones are skipped; `promote.sh` refuses both.
    ```sh
    git tag --points-at promoted
    git tag --list 'release/*' --sort=-version:refname
+   git tag --list 'rejected/*' -n1
    ```
 2. Promote it by name, from `main`:
    ```sh
    ./promote.sh release/<version>
    ```
 3. Check the cluster's status again (see Check the cluster's status below).
+4. Judge the release set you rolled back from. If its web version was at fault, reject it (see Reject a release set below). If its config was at fault, leave it unmarked, so a config fix is tested with that web version, which `main` still holds.
+
+### Reject a release set
+Reject a release set after a rollback, when its web version was at fault. A rejected release set stays in the list of release sets as a record, but `promote.sh` refuses it, so it is never chosen for a rollback. The mark is a second annotated tag, `rejected/<version>`, on the same commit as `release/<version>`, with the reason as its message:
+```sh
+git tag -a rejected/<version> -m "<reason>" 'release/<version>^{}'
+```
+
+Then set the web version on `main` back by hand to a good one, through a config change on a test branch, so later changes aren't tested with the faulty one. Until then, every run tests with the faulty web version.
+
+To list the rejected release sets with their reasons:
+```sh
+git tag --list 'rejected/*' -n1
+```
+
+To undo a mark made by mistake:
+```sh
+git tag -d rejected/<version>
+```
 
 ### Image cleanup
 Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-gitops:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
@@ -336,10 +356,11 @@ Garbage collect removes only the layers that no image points to. It runs while n
 ## Script tests
 `./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows a summary and only the failed tests, with why they failed. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Stand-in tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm` and `npx`: they record each call and pass. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it.
+- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Stand-in tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm` and `npx`: they record each call and pass. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
 
 The stand-ins come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
+### Bats submodules installation
 The submodules were added once, with these commands from the repo root. A fresh clone doesn't need them: `git clone --recurse-submodules` or `git submodule update --init` fetches them.
 ```sh
 git submodule add https://github.com/bats-core/bats-core.git script-tests/bats
