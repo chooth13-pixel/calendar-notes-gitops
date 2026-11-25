@@ -8,7 +8,7 @@ spec:
     spec:
       containers:
         - name: log-reader
-          image: ghcr.io/martin-helmich/prometheus-nginxlog-exporter/exporter:v1.11.0
+          image: quay.io/martinhelmich/prometheus-nginxlog-exporter:v1.11.0
           args:
             - -config-file
             - /etc/log-reader/config.hcl
