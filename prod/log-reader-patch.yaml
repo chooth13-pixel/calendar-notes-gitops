@@ -1,0 +1,31 @@
+# Adds the log reader beside the web server, in the real stack only. It is pinned to one exact version.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: calendar-notes-web
+spec:
+  template:
+    spec:
+      containers:
+        - name: log-reader
+          image: ghcr.io/martin-helmich/prometheus-nginxlog-exporter/exporter:v1.11.0
+          args:
+            - -config-file
+            - /etc/log-reader/config.hcl
+          ports:
+            - name: metrics
+              containerPort: 4040
+          # A memory cap keeps the local machine responsive.
+          resources:
+            requests:
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: log-reader-config
+              mountPath: /etc/log-reader
+              readOnly: true
+      volumes:
+        - name: log-reader-config
+          configMap:
+            name: calendar-notes-log-reader

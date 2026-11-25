@@ -406,6 +406,7 @@ The metrics collector is Prometheus. It gathers numbers over time from the clust
 - `prod/metrics.yaml` installs the chart. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
 - The cluster's basic health is memory use and restarts. Memory use comes from the chart's default scrape jobs, which read it from the cluster. Restart counts come from kube-state-metrics, which turns each pod's state in all namespaces into numbers. Its memory is capped at 64 MiB.
 - The sync agent's numbers are sync results and how long syncs take. Flux's own pods report how long each sync takes, and the chart's default scrape jobs read them. kube-state-metrics turns each Flux item into one `gotk_resource_info` number, with its ready state and revision, following Flux's monitoring guide. It covers the three item types this repo uses: Kustomization, HelmRelease and OCIRepository.
+- The web server's numbers are requests, errors and response times. nginx sends one line per request over syslog to a log reader, `prometheus-nginxlog-exporter`, which runs as a second container in the web pod, in the real stack only. `prod/log-reader.yaml` holds its settings, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with its memory capped at 32 MiB. It serves the numbers on port 4040, which the web service does not open. Its line format must match the `reader` format in the web repo's `nginx.conf`.
 - It has no address outside the cluster.
 
 It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `prod/` builds, so a mistake in its settings shows up after promotion, not in the test stack.
@@ -496,3 +497,21 @@ kubectl -n flux-system delete kustomization failure-check
 ```
 
 Reference: https://fluxcd.io/flux/monitoring/metrics/
+
+### Check the web server's numbers
+Link `localhost:4040` to the log reader until you stop the command:
+```sh
+kubectl -n calendar-notes port-forward deploy/calendar-notes-web 4040:4040
+```
+
+Then open `localhost:4040/metrics`. It shows:
+
+- `nginx_http_response_count_total`: requests, counted by method and status code. Errors are the `4xx` and `5xx` counts.
+- `nginx_http_response_time_seconds_hist`: response times, grouped into time ranges.
+- `nginx_parse_errors_total`: lines it could not read. Above zero means the formats in `nginx.conf` and `prod/log-reader.yaml` no longer match.
+
+The health check's requests are left out by nginx, so with no visitors the counts stay still.
+
+`localhost:8080/metrics` shows the app's own page, not these numbers: the web service only opens port 80.
+
+Reference: https://github.com/martin-helmich/prometheus-nginxlog-exporter

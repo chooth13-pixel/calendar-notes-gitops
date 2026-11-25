@@ -1,0 +1,23 @@
+# The log reader's settings: it listens for the web server's request lines over syslog, and serves request, error and response time numbers on port 4040. The web service does not open that port, so the numbers stay inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: calendar-notes-log-reader
+data:
+  # The format must match the "reader" log_format in the web repo's nginx.conf, or the lines are not read.
+  config.hcl: |
+    listen {
+      port = 4040
+    }
+
+    namespace "nginx" {
+      source {
+        syslog {
+          listen_address = "udp://127.0.0.1:5531"
+          format = "rfc3164"
+          tags = ["nginx"]
+        }
+      }
+      format = "[$time_local] \"$request\" $status $body_bytes_sent $request_time"
+      histogram_buckets = [.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5]
+    }
