@@ -30,7 +30,7 @@ make_web_repo() {
   git -C "$dir" tag v0.2.1
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the three scripts, VERSION at 0.2, and small base/, prod/ and test/ folders pinning web version 0.1.0, on main with one commit.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the three scripts, VERSION at 0.2, and small base/, prod/ and test/ folders pinning web version 0.1.0, on main with one commit. prod/ also gets a copy of the Prometheus chart's source and settings, which the image scan reads.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/.."
@@ -40,6 +40,7 @@ make_gitops_repo() {
   mkdir "$dir/base" "$dir/prod" "$dir/test"
   printf 'images:\n  - name: localhost:5001/calendar-notes-web\n    newTag: 0.1.0\n' > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
+  cp "$source/prod/metrics-chart.yaml" "$source/prod/metrics-values.yaml" "$dir/prod/"
   git -C "$dir" add --all && git -C "$dir" commit --quiet --message "Start"
 }
 

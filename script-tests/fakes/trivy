@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A mock of trivy in the script tests. It records the call and passes, as if the image has no findings.
+echo "trivy $*" >> "$FAKE_LOG"

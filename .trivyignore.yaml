@@ -1,0 +1,86 @@
+# The allow list of the third-party image scan: high or critical findings that were reviewed and have no fix yet. Trivy skips each one until its end date, after which it stops the run again.
+# Each entry names the finding's ID, why it is allowed, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image (paths); for a system package, it is the package and its exact version (purls). The same ID elsewhere still stops the run.
+# All entries below were reviewed on 2026-11-25. The newest Prometheus (v3.16.0) and kube-state-metrics (v2.20.0) images still carry these Go libraries; neither part has an address outside the cluster, and the worst outcome here is that part crashing. The Fluent Bit (5.2.1) entries are Debian 13 system packages whose risky feature our settings never use.
+vulnerabilities:
+  - id: CVE-2026-78661
+    statement: x/net/html crash from crafted HTML. These parts read no HTML from outside the cluster. Fixed in x/net 0.62.0, not yet in a released image.
+    paths:
+      - kube-state-metrics
+      - bin/prometheus
+      - bin/promtool
+    expired_at: 2026-12-25
+  - id: CVE-2026-56854
+    statement: x/crypto SSH login bypass. kube-state-metrics runs no SSH server. Fixed in x/crypto 0.55.0, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-78669
+    statement: HTTP/2 SETTINGS frame overload. Only something inside the cluster can reach kube-state-metrics' numbers page. Fixed in x/net 0.60.0 and Go 1.26.9, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-56851
+    statement: x/text crash in the Nickname profile, which kube-state-metrics does not use. Fixed in x/text 0.41.0, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-84304
+    statement: gRPC DATA frame overload. kube-state-metrics runs no gRPC server. Fixed in grpc 1.83.1, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-84445
+    statement: gRPC malformed request overload. kube-state-metrics runs no gRPC server. Fixed in grpc 1.82.2, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: GHSA-hrxh-6v49-42gf
+    statement: gRPC xDS access rules. kube-state-metrics does not use xDS. Fixed in grpc 1.82.1, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-111943
+    statement: crypto/x509 man-in-the-middle through untrusted intermediate certificates. kube-state-metrics' only secure link is to the cluster's own API, inside the local cluster network. Fixed in Go 1.26.10, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-78667
+    statement: net/http overload from crafted Range headers. kube-state-metrics' numbers page serves no ranged files. Fixed in Go 1.26.9, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-97031
+    statement: crypto/tls overload through ECH extensions. kube-state-metrics does not use ECH. Fixed in Go 1.26.10, not yet in a released image.
+    paths:
+      - kube-state-metrics
+    expired_at: 2026-12-25
+  - id: CVE-2026-12064
+    statement: curl skips the SSH host check only when the curl command-line tool runs a schemeless URL with --proto-default sftp or scp. The Fluent Bit image has only the library, no curl tool, and our settings use no SFTP or SCP. No fix in Debian 13 yet.
+    purls:
+      - pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7
+    expired_at: 2026-12-25
+  - id: CVE-2026-8458
+    statement: libcurl connection reuse across HTTP Negotiate logins with different service names. Our Fluent Bit settings make no outgoing requests and log in nowhere. No fix in Debian 13 yet.
+    purls:
+      - pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7
+    expired_at: 2026-12-25
+  - id: CVE-2026-107494
+    statement: OpenSSL QUIC frame queueing overload. Nothing in the log reader uses QUIC. No fix in Debian 13 yet.
+    purls:
+      - pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1
+    expired_at: 2026-12-25
+  - id: CVE-2026-124709
+    statement: OpenSSL QUIC server stream memory leak, rated Low by OpenSSL. Fluent Bit runs no QUIC server. No fix in Debian 13 yet.
+    purls:
+      - pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1
+    expired_at: 2026-12-25
+  - id: CVE-2026-16742
+    statement: systemd-homed local privilege escalation for a logged-in homed user. The log reader container runs no systemd-homed and has no logged-in users. No fix in Debian 13 yet.
+    purls:
+      - pkg:deb/debian/libsystemd0@257.13-1~deb13u1
+    expired_at: 2026-12-25
+  - id: CVE-2026-124851
+    statement: zstd can leak leftover memory into the output of crafted compressed data. Our Fluent Bit settings decompress nothing; lines arrive as plain syslog text from nginx in the same pod. Fixed in Debian 13 (1.5.7+dfsg-1+deb13u1, DSA-6657-1), not yet in the Fluent Bit image, so a fixed image drops out of this entry on its own.
+    purls:
+      - pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1
+    expired_at: 2026-12-25

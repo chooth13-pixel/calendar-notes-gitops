@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# A mock of helm in the script tests. It records the call and passes.
+# Asked to fill in a chart, it prints one container with a third-party image, so the image scan has an image to scan.
+echo "helm $*" >> "$FAKE_LOG"
+[ "$1" = template ] && printf 'containers:\n  - name: tool\n    image: "quay.io/example/tool:1.0"\n'
+exit 0

@@ -6,6 +6,9 @@
 #                        everything is committed, and main has not moved past it.
 #   Desired-state check: the real stack (prod/) and the test stack (test/) both build.
 #                        base/ is built as part of both. It needs no cluster.
+#   Third-party image scan: every image the real stack names, other than the web image, is scanned for known security problems,
+#                        including the images inside the Prometheus chart, which Helm fills in with prod/metrics-values.yaml. Lower findings are only shown.
+#                        High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date. It needs Helm, Trivy and the internet.
 #   Integration run:     the end-to-end tests of the pinned web version run in a fresh test stack,
 #                        which is always wiped. It needs WEB_REPO, PIPELINE_KUBECONFIG, Node and npm.
 #   Release set:         a release set tag records the web version and this repo's next version,
@@ -33,6 +36,15 @@ readonly run_start=$SECONDS
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
 
+# The helm and trivy to use. HELM and TRIVY can name other ones, such as copies that are not on the PATH.
+readonly helm="${HELM:-helm}"
+readonly trivy="${TRIVY:-trivy}"
+
+# Where the Prometheus chart comes from, its settings file, and the allow list of reviewed findings.
+readonly chart_source="prod/metrics-chart.yaml"
+readonly chart_values="prod/metrics-values.yaml"
+readonly allow_list=".trivyignore.yaml"
+
 # The calendar-notes-web repo folder, where the end-to-end tests live. Checked by the integration run.
 readonly web_repo="${WEB_REPO:-}"
 
@@ -50,6 +62,8 @@ readonly tests_dir="${TMPDIR:-/tmp}/calendar-notes-integration-tests"
 readonly failed_mark="$lock_dir/failed-version"
 readonly cleanup_mark="$lock_dir/cleanup-started"
 readonly removal_file="$lock_dir/image-to-remove"
+# images_file lists the third-party images that the image scan checks, one per line.
+readonly images_file="$lock_dir/third-party-images"
 
 # The local image registry, the web images' repository in it, and the container it runs in.
 readonly registry="localhost:5001"
@@ -145,6 +159,54 @@ build_stack() {
   "$kubectl" kustomize "$folder" > /dev/null
 }
 
+
+## Third-party image scan
+
+# chart_field: prints one field of the chart's source in prod/metrics-chart.yaml, such as its url or its pinned tag.
+# Use it as: chart_field <field>
+chart_field() {
+  local field=$1
+  awk -v field="$field:" '$1 == field { print $2; exit }' "$chart_source"
+}
+
+# render_chart: prints the Prometheus chart filled in with the real stack's settings, as the sync agent installs it.
+render_chart() {
+  "$helm" template prometheus "$(chart_field url)" --version "$(chart_field tag)" --namespace calendar-notes --values "$chart_values"
+}
+
+# image_lines: prints the image of every container the real stack names, from its own files and from the filled-in chart.
+# The sed keeps only "image:" lines, and drops the dash, the quotes and the spaces around the name.
+image_lines() {
+  { "$kubectl" kustomize prod && render_chart; } | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
+}
+
+# list_images: writes every third-party image to the images file, once each and without the web image, then shows them.
+# It fails when a file does not build, or when no image is found, because the real stack always names some.
+list_images() {
+  local images
+  images=$(image_lines) || return 1
+  grep -v "^$registry/$web_images:" <<< "$images" | sort -u > "$images_file"
+  [ -s "$images_file" ] || { echo "No third-party images found in prod/."; return 1; }
+  cat "$images_file"
+}
+
+# show_findings: shows the unknown, low and medium findings in each third-party image. Findings never stop the run, but an image that can't be scanned does.
+show_findings() {
+  local image
+  while read -r image; do
+    "$trivy" image --scanners vuln --severity UNKNOWN,LOW,MEDIUM "$image" || return 1
+  done < "$images_file"
+}
+
+# check_findings: scans every third-party image for high and critical findings, skipping those on the allow list, and fails when any image has one left.
+# Every image is scanned before it fails, so one run shows all the findings.
+check_findings() {
+  local image result=0
+  while read -r image; do
+    "$trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --ignorefile "$allow_list" "$image" || result=1
+  done < "$images_file"
+  return "$result"
+}
 ## Integration run
 
 # check_setting: fails, with a message, when the named setting is empty.
@@ -420,6 +482,14 @@ desired_state_check() {
   step "$stage_name" "Build the test stack" build_stack test
 }
 
+# Use it as: run_stage "<name>" third_party_scan
+third_party_scan() {
+  local stage_name=$1
+  step "$stage_name" "List the third-party images" list_images
+  step "$stage_name" "Scan the images, minor findings" show_findings
+  step "$stage_name" "Scan the images, high and critical findings" check_findings
+}
+
 # prepare_integration: checks the settings and shows the web version under test.
 # Use it as: prepare_integration "<stage name>" "<version>"
 prepare_integration() {
@@ -484,6 +554,7 @@ trap clean_up EXIT
 
 run_stage "Branch check" branch_check
 run_stage "Desired-state check" desired_state_check
+run_stage "Third-party image scan" third_party_scan
 run_stage "Integration run" integration_run
 run_stage "Release set" release_set
 run_stage "Image cleanup" image_cleanup

@@ -1,23 +1,69 @@
-# The log reader's settings: it listens for the web server's request lines over syslog, and serves request, error and response time numbers on port 4040. The web service does not open that port, so the numbers stay inside the cluster.
+# The log reader's settings: Fluent Bit listens for the web server's request lines over syslog, and serves request, error and response time numbers on port 4040. The web service does not open that port, so the numbers stay inside the cluster.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: calendar-notes-log-reader
 data:
-  # The format must match the "reader" log_format in the web repo's nginx.conf, or the lines are not read.
-  config.hcl: |
-    listen {
-      port = 4040
-    }
+  fluent-bit.conf: |
+    [SERVICE]
+        flush        1
+        log_level    warn
+        parsers_file /etc/log-reader/parsers.conf
 
-    namespace "nginx" {
-      source {
-        syslog {
-          listen_address = "udp://127.0.0.1:5531"
-          format = "rfc3164"
-          tags = ["nginx"]
-        }
-      }
-      format = "[$time_local] \"$request\" $status $body_bytes_sent $request_time"
-      histogram_buckets = [.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5]
-    }
+    # nginx sends one line per request to this address, from the same pod.
+    [INPUT]
+        name   syslog
+        mode   udp
+        listen 127.0.0.1
+        port   5531
+        parser nginx-reader
+        tag    nginx
+
+    # Requests, counted by method and status code. Errors are the 4xx and 5xx counts.
+    [FILTER]
+        name               log_to_metrics
+        match              nginx
+        tag                numbers
+        metric_mode        counter
+        metric_namespace   nginx
+        metric_subsystem   http
+        metric_name        requests_total
+        metric_description Requests served, by method and status code.
+        label_field        method
+        label_field        status
+
+    # Response times in seconds, grouped into time ranges.
+    [FILTER]
+        name               log_to_metrics
+        match              nginx
+        tag                numbers
+        metric_mode        histogram
+        metric_namespace   nginx
+        metric_subsystem   http
+        metric_name        response_time_seconds
+        metric_description Time taken to answer each request, in seconds.
+        value_field        request_time
+        bucket             0.005
+        bucket             0.01
+        bucket             0.025
+        bucket             0.05
+        bucket             0.1
+        bucket             0.25
+        bucket             0.5
+        bucket             1
+        bucket             2.5
+        bucket             5
+
+    [OUTPUT]
+        name  prometheus_exporter
+        match numbers
+        host  0.0.0.0
+        port  4040
+
+  # The format must match the "reader" log_format in the web repo's nginx.conf, after nginx's syslog header, or the lines are dropped. A request line with no path, such as a malformed request, is still counted.
+  parsers.conf: |
+    [PARSER]
+        name   nginx-reader
+        format regex
+        regex  ^<\d+>\w{3} +\d+ [\d:]+ \S+ nginx: \[(?<time_local>[^\]]+)\] "(?<method>[^" ]+)(?: (?<path>[^" ]+)[^"]*)?" (?<status>\d{3}) (?<bytes>\d+) (?<request_time>[\d.]+)$
+        types  bytes:integer request_time:float

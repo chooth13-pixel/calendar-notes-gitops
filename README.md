@@ -4,7 +4,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 
 ## Build-time choices
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
-- Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.0.
+- Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.0. The pipeline also needs Helm 3.8 or newer, which can fill in charts kept in OCI registries, and [Trivy](https://trivy.dev) for the third-party image scan.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37. The local image registry runs as a separate container linked to it. The addresses for the real app and the test stack are set when the cluster is created.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`. Rebuilding the cluster loses its link to the registry, so repeat the link steps below after every rebuild.
 - Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`. Set in `cluster/kind-config.yaml`.
@@ -218,17 +218,18 @@ The key file only covers the script's own steps. The command itself runs with yo
 WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
 
-> **Note: tools not on the PATH.** The pipeline finds kubectl and docker on the PATH. To use copies kept elsewhere, name them in `KUBECTL` and `DOCKER`:
+> **Note: tools not on the PATH.** The pipeline finds kubectl, docker, helm and trivy on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER`, `HELM` and `TRIVY`:
 > ```sh
-> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
+> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker HELM=<tools-dir>/helm TRIVY=<tools-dir>/trivy WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 > ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 
-Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has five stages:
+Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has six stages:
 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
+- **Third-party image scan:** every image the real stack names, other than the web image, is scanned with Trivy for known security problems, including the images inside the Prometheus chart. See Third-party image scan below. It needs Helm, Trivy and the internet.
 - **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `calendar-notes-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
 - **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
 - **Image cleanup:** removes the `calendar-notes-web` image whose tests failed in this run from the local registry, unless a release set names it. Then it frees its disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
@@ -236,6 +237,30 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
 
 A passing run ends with `Pipeline passed`.
+
+### Third-party image scan
+The web image is scanned in its own pipeline, so this stage scans the other images a release set can bring into the real stack. It lists them from two places:
+
+- The real stack's own files, built with Kustomize, such as the log reader in `prod/log-reader-patch.yaml`.
+- The Prometheus chart, filled in by Helm at the version pinned in `prod/metrics-chart.yaml`, with the same settings file the sync agent gives it, `prod/metrics-values.yaml`. Only the parts the settings switch on are listed.
+
+An image added to either place later is picked up on its own. The sync agent's own images and the cluster's system images are installed outside the desired state, so they are not scanned here.
+
+Each image is scanned twice. The first pass shows unknown, low and medium findings, and never stops the run. The second stops the run on high and critical findings, whether or not a fix exists, after every image has been scanned, so one run shows all of them. An image that can't be fetched or scanned stops the run too. The first scan downloads Trivy's list of known problems, so it takes longer.
+
+A high or critical finding that was reviewed and has no fix yet can be let through on the allow list, `.trivyignore.yaml`. Each entry names the finding's ID, why it is allowed, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image, under `paths` (the first column of Trivy's findings, such as `bin/prometheus`); for a system package, it is the package and its exact version, under `purls` (such as `pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1`). The same ID in another file still stops the run, and after the end date the finding stops the run again:
+```yaml
+vulnerabilities:
+  - id: CVE-2026-12345
+    statement: Only reachable through a feature the cluster does not use. No fixed release yet.
+    paths:
+      - bin/prometheus
+    expired_at: 2026-12-31
+```
+
+Before an entry ends, check whether a newer image or chart version has the fix. If one does, update to it and remove the entry. If not, review the finding again and move its date.
+
+Reference: https://trivy.dev/latest/docs/configuration/filtering/
 
 ### Starting on a test branch
 Git hooks in `.githooks/` start the pipeline on their own whenever a test branch changes: a commit, a merge (fast-forward or not) or a rebase. The command waits for the run and shows its output. A change on any other branch starts nothing. A commit on `main`, including a merge commit, is refused, because `main` only moves when a run passes. Switch the hooks on once in each copy of the repo:
@@ -245,15 +270,16 @@ git config core.hooksPath .githooks
 
 The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
 
-A run started by a hook takes `WEB_REPO`, `PIPELINE_KUBECONFIG` and `KUBECTL` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
+A run started by a hook takes `WEB_REPO`, `PIPELINE_KUBECONFIG`, `KUBECTL` and `HELM` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
 ```sh
 git config pipeline.webRepo <web-repo>
 git config pipeline.kubeconfig <key-file>
 ```
 
-> **Note: tools not on the PATH.** A run finds kubectl on the PATH. To use a copy kept elsewhere, set it once in git config too:
+> **Note: tools not on the PATH.** A run finds kubectl and helm on the PATH. To use copies kept elsewhere, set them once in git config too:
 > ```sh
 > git config pipeline.kubectl <tools-dir>/kubectl
+> git config pipeline.helm <tools-dir>/helm
 > ```
 
 A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is only behind, makes no commit, so it is not refused. Only the pipeline should move `main`.
@@ -357,7 +383,7 @@ Garbage collect removes only the layers that no image points to. It runs while n
 ## Script tests
 `./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm` and `npx`: they record each call and pass. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
+- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in the chart with one third-party image, so the image scan has one to scan, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
 
 The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -403,10 +429,10 @@ Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-ch
 The metrics collector is Prometheus. It gathers numbers over time from the cluster, the sync agent and the web server. It runs in the real stack only, so the test stack stays small and fast.
 
 - `prod/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
-- `prod/metrics.yaml` installs the chart. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
+- `prod/metrics.yaml` installs the chart, with the settings in `prod/metrics-values.yaml`. Kustomize turns that file into a ConfigMap whose name carries a hash of the file, and `prod/kustomizeconfig.yaml` writes that name into the HelmRelease, so a settings change reaches the chart at once. The pipeline gives the same file to Helm for the third-party image scan. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
 - The cluster's basic health is memory use and restarts. Memory use comes from the chart's default scrape jobs, which read it from the cluster. Restart counts come from kube-state-metrics, which turns each pod's state in all namespaces into numbers. Its memory is capped at 64 MiB.
 - The sync agent's numbers are sync results and how long syncs take. Flux's own pods report how long each sync takes, and the chart's default scrape jobs read them. kube-state-metrics turns each Flux item into one `gotk_resource_info` number, with its ready state and revision, following Flux's monitoring guide. It covers the three item types this repo uses: Kustomization, HelmRelease and OCIRepository.
-- The web server's numbers are requests, errors and response times. nginx sends one line per request over syslog to a log reader, `prometheus-nginxlog-exporter`, which runs as a second container in the web pod, in the real stack only. `prod/log-reader.yaml` holds its settings, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with its memory capped at 32 MiB. It serves the numbers on port 4040, which the web service does not open. Its line format must match the `reader` format in the web repo's `nginx.conf`. The patch also gives the web pod the `prometheus.io/scrape` and `prometheus.io/port` annotations, so the chart's default `kubernetes-pods` scrape job collects these numbers.
+- The web server's numbers are requests, errors and response times. nginx sends one line per request over syslog to a log reader, [Fluent Bit](https://fluentbit.io), which runs as a second container in the web pod, in the real stack only. `prod/log-reader.yaml` holds its settings, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with its memory capped at 64 MiB. It reads each line with a regex parser and turns it into numbers with its `log_to_metrics` filter. It serves the numbers on port 4040, which the web service does not open. Its line format must match the `reader` format in the web repo's `nginx.conf`. The patch also gives the web pod the `prometheus.io/scrape` and `prometheus.io/port` annotations, so the chart's default `kubernetes-pods` scrape job collects these numbers.
 - It has no address outside the cluster.
 
 It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `prod/` builds, so a mistake in its settings shows up after promotion, not in the test stack.
@@ -506,9 +532,10 @@ kubectl -n calendar-notes port-forward deploy/calendar-notes-web 4040:4040
 
 Then open `localhost:4040/metrics`. It shows:
 
-- `nginx_http_response_count_total`: requests, counted by method and status code. Errors are the `4xx` and `5xx` counts.
-- `nginx_http_response_time_seconds_hist`: response times, grouped into time ranges.
-- `nginx_parse_errors_total`: lines it could not read. Above zero means the formats in `nginx.conf` and `prod/log-reader.yaml` no longer match.
+- `nginx_http_requests_total`: requests, counted by method and status code. Errors are the `4xx` and `5xx` counts.
+- `nginx_http_response_time_seconds`: response times, grouped into time ranges.
+
+A line that doesn't match the parser is dropped, so if requests stop showing up while the app is in use, the formats in `nginx.conf` and `prod/log-reader.yaml` no longer match. The numbers appear only after the first request since the log reader started.
 
 The health check's requests are left out by nginx, so with no visitors the counts stay still.
 
@@ -518,17 +545,17 @@ With the collector open as in "Check the metrics collector", go to Status, then 
 
 Requests per second over the last 5 minutes, for each status code:
 ```
-sum by (status) (rate(nginx_http_response_count_total[5m]))
+sum by (status) (rate(nginx_http_requests_total[5m]))
 ```
 
 Errors, the `4xx` and `5xx` requests, as a share of all requests over the last 5 minutes:
 ```
-sum(rate(nginx_http_response_count_total{status=~"4..|5.."}[5m])) / sum(rate(nginx_http_response_count_total[5m]))
+sum(rate(nginx_http_requests_total{status=~"4..|5.."}[5m])) / sum(rate(nginx_http_requests_total[5m]))
 ```
 
 Response time in seconds that 95% of requests stay under, over the last 5 minutes:
 ```
-histogram_quantile(0.95, sum by (le) (rate(nginx_http_response_time_seconds_hist_bucket[5m])))
+histogram_quantile(0.95, sum by (le) (rate(nginx_http_response_time_seconds_bucket[5m])))
 ```
 
 A made-up page address gets the app, not an error, so a page reload always works. To see an error counted, ask for a missing built file, which gets a `404`:
@@ -536,6 +563,6 @@ A made-up page address gets the app, not an error, so a page reload always works
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/assets/missing.js
 ```
 
-Within a minute, `nginx_http_response_count_total{status="404"}` goes up by one.
+Within a minute, `nginx_http_requests_total{status="404"}` goes up by one.
 
-Reference: https://github.com/martin-helmich/prometheus-nginxlog-exporter
+Reference: https://docs.fluentbit.io/manual/data-pipeline/filters/log_to_metrics

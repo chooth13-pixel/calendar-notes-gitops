@@ -1,4 +1,4 @@
-# Adds the log reader beside the web server, in the real stack only. It is pinned to one exact version.
+# Adds the log reader, Fluent Bit, beside the web server, in the real stack only. It is pinned to one exact version.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,19 +13,18 @@ spec:
     spec:
       containers:
         - name: log-reader
-          image: quay.io/martinhelmich/prometheus-nginxlog-exporter:v1.11.0
+          image: fluent/fluent-bit:5.2.1
           args:
-            - -config-file
-            - /etc/log-reader/config.hcl
+            - --config=/etc/log-reader/fluent-bit.conf
           ports:
             - name: metrics
               containerPort: 4040
           # A memory cap keeps the local machine responsive.
           resources:
             requests:
-              memory: 16Mi
-            limits:
               memory: 32Mi
+            limits:
+              memory: 64Mi
           volumeMounts:
             - name: log-reader-config
               mountPath: /etc/log-reader

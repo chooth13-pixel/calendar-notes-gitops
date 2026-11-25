@@ -1,0 +1,7 @@
+# Tells Kustomize that a HelmRelease's valuesFrom names a ConfigMap, so the hashed name of a generated ConfigMap is written there too. This follows the sync agent's own guide for values files.
+nameReference:
+  - kind: ConfigMap
+    version: v1
+    fieldSpecs:
+      - path: spec/valuesFrom/name
+        kind: HelmRelease

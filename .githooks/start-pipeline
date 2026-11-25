@@ -9,5 +9,6 @@ unset $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 [ -n "${WEB_REPO:-}" ] || WEB_REPO=$(git config --type=path --get pipeline.webRepo)
 [ -n "${PIPELINE_KUBECONFIG:-}" ] || PIPELINE_KUBECONFIG=$(git config --type=path --get pipeline.kubeconfig)
 [ -n "${KUBECTL:-}" ] || KUBECTL=$(git config --type=path --get pipeline.kubectl)
-export WEB_REPO PIPELINE_KUBECONFIG KUBECTL
+[ -n "${HELM:-}" ] || HELM=$(git config --type=path --get pipeline.helm)
+export WEB_REPO PIPELINE_KUBECONFIG KUBECTL HELM
 exec ./pipeline.sh

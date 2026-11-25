@@ -9,6 +9,13 @@ resources:
   - metrics-chart.yaml
   - metrics.yaml
   - log-reader.yaml
+configMapGenerator:
+  # The Prometheus chart's settings, read by the HelmRelease in metrics.yaml. The name gets a hash of the file, so a change reaches the chart at once.
+  - name: prometheus-values
+    files:
+      - values.yaml=metrics-values.yaml
+configurations:
+  - kustomizeconfig.yaml
 patches:
   # The web server's log reader, in the real stack only (see log-reader.yaml).
   - path: log-reader-patch.yaml
