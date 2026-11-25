@@ -10,6 +10,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 - Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`. Set in `cluster/kind-config.yaml`.
 - Sync agent: Flux 2.10.0.
 - Pipeline: a plain local script in this repo.
+- Metrics: Prometheus, from the official Helm chart 29.49.0 (Prometheus v3.16.0), in the real stack only.
 
 ## Setup
 Run these from the root of this repo. The script tests use bats, kept as git submodules in `script-tests/`. Clone with `git clone --recurse-submodules <url>`, or fetch them in an existing copy with `git submodule update --init`.
@@ -162,7 +163,7 @@ Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
-- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`.
+- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the metrics collector (see Metrics).
 - `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
@@ -182,7 +183,7 @@ kubectl apply --dry-run=client -k prod
 Each line of the output should end with `(dry run)`, with no errors.
 
 ### Check the test stack
-Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace:
+Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace and its metrics collector:
 ```sh
 kubectl kustomize test
 diff <(kubectl kustomize prod) <(kubectl kustomize test)
@@ -373,7 +374,7 @@ Each one is then pinned to a release tag, by checking out the tag in the submodu
 After each sync, a health check confirms the web app is up. It has two parts:
 
 - `base/deployment.yaml` has a readiness probe. Every 10 seconds, the cluster asks the web app for its front page. The app counts as up only while it answers. Three missed answers in a row mark it as down.
-- `sync/apply.yaml` has `wait: true`. After each sync, Flux waits up to 2 minutes for the app to be up, and reports the result as the cluster's status.
+- `sync/apply.yaml` has `wait: true`. After each sync, Flux waits up to 2 minutes for the app and the metrics collector to be up, and reports the result as the cluster's status.
 
 The check only reports. Nothing restarts or rolls back the app automatically.
 
@@ -397,3 +398,31 @@ kubectl -n calendar-notes get pods
 `1/1` under `READY` means the app answers. `0/1` means it doesn't.
 
 Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-checks
+
+## Metrics
+The metrics collector is Prometheus. It gathers numbers over time from the cluster, and later from the web server and the sync agent. It runs in the real stack only, so the test stack stays small and fast.
+
+- `prod/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
+- `prod/metrics.yaml` installs the chart. Only the Prometheus server runs: the chart's alert, push gateway, cluster state and node collectors are switched off. Its memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
+- It has no address outside the cluster.
+
+It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `prod/` builds, so a mistake in its settings shows up after promotion, not in the test stack.
+
+To update it, change `ref.tag` in `prod/metrics-chart.yaml` to a newer chart version.
+
+### Check the metrics collector
+See whether the sync agent installed it:
+```sh
+flux get helmreleases -n calendar-notes
+```
+
+`True` under `READY` means it is installed and running.
+
+Open it by hand. This links `localhost:9090` to it until you stop the command:
+```sh
+kubectl -n calendar-notes port-forward svc/prometheus-server 9090:80
+```
+
+Then open `localhost:9090` and go to Status, then Target health. The `prometheus` target should show `UP`.
+
+Reference: https://fluxcd.io/flux/components/helm/helmreleases/

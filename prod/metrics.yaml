@@ -1,0 +1,39 @@
+# The metrics collector: the Prometheus server, installed by the sync agent from the chart in metrics-chart.yaml. It runs in the real stack only, and has no address outside the cluster.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: prometheus
+spec:
+  interval: 1h
+  chartRef:
+    kind: OCIRepository
+    name: prometheus
+  values:
+    # Only the Prometheus server runs. Alerts come in a later phase, and cluster numbers are added by their own task.
+    alertmanager:
+      enabled: false
+    prometheus-pushgateway:
+      enabled: false
+    kube-state-metrics:
+      enabled: false
+    prometheus-node-exporter:
+      enabled: false
+    server:
+      # Numbers are kept for 3 days, and never past 1.5 GB, on a small disk that survives a restart but not a cluster rebuild.
+      retention: 3d
+      retentionSize: 1500MB
+      persistentVolume:
+        size: 2Gi
+      # A memory cap keeps the local machine responsive.
+      resources:
+        requests:
+          memory: 256Mi
+        limits:
+          memory: 512Mi
+    configmapReload:
+      prometheus:
+        resources:
+          requests:
+            memory: 16Mi
+          limits:
+            memory: 32Mi

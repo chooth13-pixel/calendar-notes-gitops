@@ -6,6 +6,8 @@ namespace: calendar-notes
 resources:
   - namespace.yaml
   - ../base
+  - metrics-chart.yaml
+  - metrics.yaml
 patches:
   # Node port 30080 is mapped to localhost:8080 in cluster/kind-config.yaml.
   # This address must never change: browser data is tied to it.
