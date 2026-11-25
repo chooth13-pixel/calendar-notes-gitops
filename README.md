@@ -400,13 +400,13 @@ kubectl -n calendar-notes get pods
 Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-checks
 
 ## Metrics
-The metrics collector is Prometheus. It gathers numbers over time from the cluster and the sync agent, and later from the web server. It runs in the real stack only, so the test stack stays small and fast.
+The metrics collector is Prometheus. It gathers numbers over time from the cluster, the sync agent and the web server. It runs in the real stack only, so the test stack stays small and fast.
 
 - `prod/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
 - `prod/metrics.yaml` installs the chart. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
 - The cluster's basic health is memory use and restarts. Memory use comes from the chart's default scrape jobs, which read it from the cluster. Restart counts come from kube-state-metrics, which turns each pod's state in all namespaces into numbers. Its memory is capped at 64 MiB.
 - The sync agent's numbers are sync results and how long syncs take. Flux's own pods report how long each sync takes, and the chart's default scrape jobs read them. kube-state-metrics turns each Flux item into one `gotk_resource_info` number, with its ready state and revision, following Flux's monitoring guide. It covers the three item types this repo uses: Kustomization, HelmRelease and OCIRepository.
-- The web server's numbers are requests, errors and response times. nginx sends one line per request over syslog to a log reader, `prometheus-nginxlog-exporter`, which runs as a second container in the web pod, in the real stack only. `prod/log-reader.yaml` holds its settings, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with its memory capped at 32 MiB. It serves the numbers on port 4040, which the web service does not open. Its line format must match the `reader` format in the web repo's `nginx.conf`.
+- The web server's numbers are requests, errors and response times. nginx sends one line per request over syslog to a log reader, `prometheus-nginxlog-exporter`, which runs as a second container in the web pod, in the real stack only. `prod/log-reader.yaml` holds its settings, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with its memory capped at 32 MiB. It serves the numbers on port 4040, which the web service does not open. Its line format must match the `reader` format in the web repo's `nginx.conf`. The patch also gives the web pod the `prometheus.io/scrape` and `prometheus.io/port` annotations, so the chart's default `kubernetes-pods` scrape job collects these numbers.
 - It has no address outside the cluster.
 
 It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `prod/` builds, so a mistake in its settings shows up after promotion, not in the test stack.
@@ -513,5 +513,29 @@ Then open `localhost:4040/metrics`. It shows:
 The health check's requests are left out by nginx, so with no visitors the counts stay still.
 
 `localhost:8080/metrics` shows the app's own page, not these numbers: the web service only opens port 80.
+
+With the collector open as in "Check the metrics collector", go to Status, then Target health. Under `kubernetes-pods`, the web pod's port 4040 should show `UP`. Then go to Query and run these.
+
+Requests per second over the last 5 minutes, for each status code:
+```
+sum by (status) (rate(nginx_http_response_count_total[5m]))
+```
+
+Errors, the `4xx` and `5xx` requests, as a share of all requests over the last 5 minutes:
+```
+sum(rate(nginx_http_response_count_total{status=~"4..|5.."}[5m])) / sum(rate(nginx_http_response_count_total[5m]))
+```
+
+Response time in seconds that 95% of requests stay under, over the last 5 minutes:
+```
+histogram_quantile(0.95, sum by (le) (rate(nginx_http_response_time_seconds_hist_bucket[5m])))
+```
+
+A made-up page address gets the app, not an error, so a page reload always works. To see an error counted, ask for a missing built file, which gets a `404`:
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/assets/missing.js
+```
+
+Within a minute, `nginx_http_response_count_total{status="404"}` goes up by one.
 
 Reference: https://github.com/martin-helmich/prometheus-nginxlog-exporter

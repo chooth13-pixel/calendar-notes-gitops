@@ -5,6 +5,11 @@ metadata:
   name: calendar-notes-web
 spec:
   template:
+    metadata:
+      # These tell the metrics collector to read the log reader's numbers on port 4040, through the chart's default kubernetes-pods scrape job.
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "4040"
     spec:
       containers:
         - name: log-reader
