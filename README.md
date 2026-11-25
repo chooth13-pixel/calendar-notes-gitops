@@ -403,7 +403,8 @@ Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-ch
 The metrics collector is Prometheus. It gathers numbers over time from the cluster, and later from the web server and the sync agent. It runs in the real stack only, so the test stack stays small and fast.
 
 - `prod/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
-- `prod/metrics.yaml` installs the chart. Only the Prometheus server runs: the chart's alert, push gateway, cluster state and node collectors are switched off. Its memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
+- `prod/metrics.yaml` installs the chart. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
+- The cluster's basic health is memory use and restarts. Memory use comes from the chart's default scrape jobs, which read it from the cluster. Restart counts come from kube-state-metrics, which turns each pod's state in all namespaces into numbers. Its memory is capped at 64 MiB.
 - It has no address outside the cluster.
 
 It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `prod/` builds, so a mistake in its settings shows up after promotion, not in the test stack.
@@ -426,3 +427,32 @@ kubectl -n calendar-notes port-forward svc/prometheus-server 9090:80
 Then open `localhost:9090` and go to Status, then Target health. The `prometheus` target should show `UP`.
 
 Reference: https://fluxcd.io/flux/components/helm/helmreleases/
+
+### Check the cluster's health
+With the collector open as above, go to Query and run these.
+
+Memory use of each pod in `calendar-notes`, in bytes:
+```
+sum by (pod) (container_memory_working_set_bytes{namespace="calendar-notes", container!=""})
+```
+
+Restarts of each container in `calendar-notes`:
+```
+kube_pod_container_status_restarts_total{namespace="calendar-notes"}
+```
+
+Why each container last stopped, such as `OOMKilled` (it ran out of memory) or `Error`:
+```
+kube_pod_container_status_last_terminated_reason{namespace="calendar-notes"} == 1
+```
+
+A restart count belongs to one pod. A new release starts new pods, whose counts start at zero, so it does not raise the count.
+
+To see a restart counted, stop the web app inside its pod. Kubernetes starts it again in the same pod, and its count goes up by one within a minute:
+```sh
+kubectl -n calendar-notes exec deploy/calendar-notes-web -c web -- kill 1
+```
+
+Deleting the pod does not count as a restart, because it is replaced by a new pod.
+
+Reference: https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/workload/pod-metrics.md

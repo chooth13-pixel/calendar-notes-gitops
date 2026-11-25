@@ -9,15 +9,21 @@ spec:
     kind: OCIRepository
     name: prometheus
   values:
-    # Only the Prometheus server runs. Alerts come in a later phase, and cluster numbers are added by their own task.
+    # Only the Prometheus server and kube-state-metrics run. Alerts come in a later phase.
     alertmanager:
       enabled: false
     prometheus-pushgateway:
       enabled: false
-    kube-state-metrics:
-      enabled: false
     prometheus-node-exporter:
       enabled: false
+    # kube-state-metrics turns each pod's state into numbers, such as its restart count and why it last stopped. It reports on all namespaces, and the server reads it with the chart's default scrape jobs. Memory use needs no helper, because the default scrape jobs already read it from the cluster.
+    kube-state-metrics:
+      enabled: true
+      resources:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 64Mi
     server:
       # Numbers are kept for 3 days, and never past 1.5 GB, on a small disk that survives a restart but not a cluster rebuild.
       retention: 3d
