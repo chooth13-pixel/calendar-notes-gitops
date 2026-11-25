@@ -400,11 +400,12 @@ kubectl -n calendar-notes get pods
 Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-checks
 
 ## Metrics
-The metrics collector is Prometheus. It gathers numbers over time from the cluster, and later from the web server and the sync agent. It runs in the real stack only, so the test stack stays small and fast.
+The metrics collector is Prometheus. It gathers numbers over time from the cluster and the sync agent, and later from the web server. It runs in the real stack only, so the test stack stays small and fast.
 
 - `prod/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
 - `prod/metrics.yaml` installs the chart. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
 - The cluster's basic health is memory use and restarts. Memory use comes from the chart's default scrape jobs, which read it from the cluster. Restart counts come from kube-state-metrics, which turns each pod's state in all namespaces into numbers. Its memory is capped at 64 MiB.
+- The sync agent's numbers are sync results and how long syncs take. Flux's own pods report how long each sync takes, and the chart's default scrape jobs read them. kube-state-metrics turns each Flux item into one `gotk_resource_info` number, with its ready state and revision, following Flux's monitoring guide. It covers the three item types this repo uses: Kustomization, HelmRelease and OCIRepository.
 - It has no address outside the cluster.
 
 It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `prod/` builds, so a mistake in its settings shows up after promotion, not in the test stack.
@@ -456,3 +457,42 @@ kubectl -n calendar-notes exec deploy/calendar-notes-web -c web -- kill 1
 Deleting the pod does not count as a restart, because it is replaced by a new pod.
 
 Reference: https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/workload/pod-metrics.md
+
+### Check the sync agent
+With the collector open as above, go to Query and run these.
+
+The state of each Flux item. `ready` is `True` when its last sync worked, `False` when it failed and `Unknown` while it runs. `revision` is what it last applied:
+```
+gotk_resource_info
+```
+
+How long syncs take, in seconds, on average over the last 10 minutes, for each item:
+```
+sum by (kind, name) (rate(gotk_reconcile_duration_seconds_sum[10m])) / sum by (kind, name) (rate(gotk_reconcile_duration_seconds_count[10m]))
+```
+
+After a promotion, the `calendar-notes-prod` Kustomization's `revision` changes to the new package, and its `ready` stays `True`.
+
+To see a failed sync, add a throwaway Kustomization that reads a folder missing from the package. The real stack keeps syncing:
+```sh
+kubectl -n flux-system apply -f - <<'EOF'
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: failure-check
+spec:
+  interval: 1m
+  prune: false
+  path: ./missing
+  sourceRef:
+    kind: OCIRepository
+    name: calendar-notes-gitops
+EOF
+```
+
+Within two minutes, `gotk_resource_info{name="failure-check"}` shows `ready="False"`. Then delete it:
+```sh
+kubectl -n flux-system delete kustomization failure-check
+```
+
+Reference: https://fluxcd.io/flux/monitoring/metrics/
