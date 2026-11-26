@@ -1,0 +1,332 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "urn:calendar-notes-gitops:vex:third-party-images",
+  "author": "calendar-notes-gitops maintainers",
+  "timestamp": "2026-11-26T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78661"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/golang.org/x/net@v0.57.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/prometheus?repository_url=quay.io/prometheus/prometheus",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/golang.org/x/net@v0.61.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "x/net/html crash from crafted HTML. kube-state-metrics, prometheus and promtool parse no HTML from outside the cluster."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-56854"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/golang.org/x/crypto@v0.54.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "x/crypto/ssh login bypass. kube-state-metrics runs no SSH server."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-56851"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/golang.org/x/text@v0.40.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "x/text crash in the Nickname profile, which kube-state-metrics does not use."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-84304"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/google.golang.org/grpc@v1.79.3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "gRPC DATA frame overload. kube-state-metrics runs no gRPC server."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-84445"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/google.golang.org/grpc@v1.79.3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "gRPC malformed request overload. kube-state-metrics runs no gRPC server."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-hrxh-6v49-42gf"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/google.golang.org/grpc@v1.79.3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "gRPC xDS access rules. kube-state-metrics does not use xDS."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78667"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/stdlib@v1.26.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "net/http overload from crafted Range headers on served files. kube-state-metrics serves no files in ranges."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-97031"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/kube-state-metrics?repository_url=registry.k8s.io/kube-state-metrics/kube-state-metrics",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/stdlib@v1.26.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "crypto/tls overload through ECH extensions. kube-state-metrics does not use ECH."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-12064"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "curl skips the SSH host check only when the curl tool runs a schemeless URL with --proto-default sftp or scp. The Fluent Bit image has no curl tool, and its settings use no SFTP or SCP."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-8458"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "libcurl connection reuse across HTTP Negotiate logins. The log reader makes no outgoing requests and logs in nowhere."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-107494"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "OpenSSL QUIC frame queueing overload. Nothing in the log reader uses QUIC."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124709"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "OpenSSL QUIC server stream memory leak. The log reader runs no QUIC server."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-16742"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsystemd0@257.13-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "systemd-homed local privilege escalation. The log reader container runs no systemd-homed and has no logged-in users."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124851"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zstd leaks leftover memory into the output of crafted compressed data. The log reader decompresses nothing: lines arrive as plain syslog text from nginx in the same pod."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-105437"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/git@2.54.0-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/git-init-template@2.54.0-r0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "git heap corruption while merging. git ships in the Trivy image only for repository scanning, which is not used; scan jobs copy only the trivy program and the server runs only trivy server."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111760"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/git@2.54.0-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/git-init-template@2.54.0-r0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "git code execution through hostile submodules on recursive clones. Nothing here clones with git."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-114466"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/git@2.54.0-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/git-init-template@2.54.0-r0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "git file access through crafted fast-import streams. Nothing here runs git fast-import."
+    }
+  ]
+}

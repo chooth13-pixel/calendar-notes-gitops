@@ -7,8 +7,8 @@
 #   Desired-state check: the real stack (prod/) and the test stack (test/) both build.
 #                        base/ is built as part of both. It needs no cluster.
 #   Third-party image scan: every image the real stack names, other than the web image, is scanned for known security problems,
-#                        including the images inside the Prometheus chart, which Helm fills in with prod/metrics-values.yaml. Lower findings are only shown.
-#                        High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date. It needs Helm, Trivy and the internet.
+#                        including the images inside every chart, which Helm fills in from its prod/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. Lower findings are only shown.
+#                        High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. It needs Helm, Trivy and the internet.
 #   Integration run:     the end-to-end tests of the pinned web version run in a fresh test stack,
 #                        which is always wiped. It needs WEB_REPO, PIPELINE_KUBECONFIG, Node and npm.
 #   Release set:         a release set tag records the web version and this repo's next version,
@@ -40,10 +40,9 @@ readonly kubectl="${KUBECTL:-kubectl}"
 readonly helm="${HELM:-helm}"
 readonly trivy="${TRIVY:-trivy}"
 
-# Where the Prometheus chart comes from, its settings file, and the allow list of reviewed findings.
-readonly chart_source="prod/metrics-chart.yaml"
-readonly chart_values="prod/metrics-values.yaml"
+# The allow list of reviewed findings whose risky code runs here, and the "not affected" statements for findings whose risky code never runs here.
 readonly allow_list=".trivyignore.yaml"
+readonly vex_file="vex.openvex.json"
 
 # The calendar-notes-web repo folder, where the end-to-end tests live. Checked by the integration run.
 readonly web_repo="${WEB_REPO:-}"
@@ -162,22 +161,54 @@ build_stack() {
 
 ## Third-party image scan
 
-# chart_field: prints one field of the chart's source in prod/metrics-chart.yaml, such as its url or its pinned tag.
-# Use it as: chart_field <field>
-chart_field() {
-  local field=$1
-  awk -v field="$field:" '$1 == field { print $2; exit }' "$chart_source"
+# field_of: prints the first value of one field in a file, such as the url in a chart's source or the version in its HelmRelease. A field with no value on its line, such as "chart:" before its nested fields, is skipped.
+# Use it as: field_of <field> <file>
+field_of() {
+  local field=$1 file=$2
+  awk -v field="$field:" '$1 == field && $2 != "" { print $2; exit }' "$file"
 }
 
-# render_chart: prints the Prometheus chart filled in with the real stack's settings, as the sync agent installs it.
+# chart_names: prints the name of every chart in prod/, taken from its <name>-chart.yaml file. Each chart also has <name>.yaml, its HelmRelease, and <name>-values.yaml, its settings.
+chart_names() {
+  local source
+  for source in prod/*-chart.yaml; do [ -e "$source" ] && basename "$source" -chart.yaml; done
+}
+
+# chart_args: prints the chart and version arguments helm needs for one chart. An OCI source names the chart in its url and the version in its tag. A Helm repository holds many charts, so the HelmRelease names the chart and its version.
+# Use it as: chart_args <name>
+chart_args() {
+  local name=$1 url
+  url=$(field_of url "prod/$name-chart.yaml")
+  [[ "$url" == oci://* ]] && { echo "$url --version $(field_of tag "prod/$name-chart.yaml")"; return 0; }
+  echo "$(field_of chart "prod/$name.yaml") --repo $url --version $(field_of version "prod/$name.yaml")"
+}
+
+# render_chart: prints one chart filled in with its settings file, as the sync agent installs it. chart_args prints several arguments, so it is left unquoted on purpose.
+# Use it as: render_chart <name>
 render_chart() {
-  "$helm" template prometheus "$(chart_field url)" --version "$(chart_field tag)" --namespace calendar-notes --values "$chart_values"
+  local name=$1
+  "$helm" template "$name" $(chart_args "$name") --namespace calendar-notes --values "prod/$name-values.yaml"
 }
 
-# image_lines: prints the image of every container the real stack names, from its own files and from the filled-in chart.
+# render_charts: prints every chart in prod/ filled in, and fails when one can't be.
+render_charts() {
+  local name
+  for name in $(chart_names); do render_chart "$name" || return 1; done
+}
+
+# check_charts: fails when the real stack holds a different number of HelmReleases than prod/ has <name>-chart.yaml files, because a chart without its three files would not be scanned.
+check_charts() {
+  local releases charts
+  releases=$("$kubectl" kustomize prod | grep -c '^kind: HelmRelease$')
+  charts=$(chart_names | wc -l)
+  [ "$releases" -eq "$charts" ] && { echo "$charts charts: $(chart_names | tr '\n' ' ')"; return 0; }
+  echo "prod/ has $releases HelmReleases but $charts charts. Give each chart its <name>-chart.yaml, <name>.yaml and <name>-values.yaml in prod/."; return 1
+}
+
+# image_lines: prints the image of every container the real stack names, from its own files and from every filled-in chart.
 # The sed keeps only "image:" lines, and drops the dash, the quotes and the spaces around the name.
 image_lines() {
-  { "$kubectl" kustomize prod && render_chart; } | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
+  { "$kubectl" kustomize prod && render_charts; } | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
 }
 
 # list_images: writes every third-party image to the images file, once each and without the web image, then shows them.
@@ -198,12 +229,12 @@ show_findings() {
   done < "$images_file"
 }
 
-# check_findings: scans every third-party image for high and critical findings, skipping those on the allow list, and fails when any image has one left.
+# check_findings: scans every third-party image for high and critical findings, skipping those on the allow list and those stated not affected, and fails when any image has one left.
 # Every image is scanned before it fails, so one run shows all the findings.
 check_findings() {
   local image result=0
   while read -r image; do
-    "$trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --ignorefile "$allow_list" "$image" || result=1
+    "$trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --ignorefile "$allow_list" --vex "$vex_file" "$image" || result=1
   done < "$images_file"
   return "$result"
 }
@@ -302,13 +333,17 @@ run_tests_marked() {
   return "$result"
 }
 
-# clean_up: runs when the pipeline ends, however it ends. It runs image cleanup, unless it
-# already started, then removes the tests' checkout and frees the lock. It only acts when this run holds the lock,
-# so a run that found another going leaves that run alone.
+# finish_failed_run: runs image cleanup for a run that failed or was stopped before its own image cleanup stage, then says the run did not pass, so image cleanup's own PASSED line isn't read as the run's result.
 # Image cleanup runs in a subshell "( )", so a failure in it ends only the subshell, and the rest still runs.
+finish_failed_run() {
+  ( run_stage "Image cleanup" image_cleanup )
+  printf '\n%s\n' "Pipeline failed or was stopped ($((SECONDS - run_start))s). See the FAILED line above, if any."
+}
+
+# clean_up: runs when the pipeline ends, however it ends. It finishes a run that didn't reach its own image cleanup stage, then removes the tests' checkout and frees the lock. It only acts when this run holds the lock, so a run that found another going leaves that run alone.
 clean_up() {
   owns_lock || return 0
-  [ -e "$cleanup_mark" ] || ( run_stage "Image cleanup" image_cleanup )
+  [ -e "$cleanup_mark" ] || finish_failed_run
   remove_tests
   rm -rf "$lock_dir"
 }
@@ -485,6 +520,7 @@ desired_state_check() {
 # Use it as: run_stage "<name>" third_party_scan
 third_party_scan() {
   local stage_name=$1
+  step "$stage_name" "Check every chart has its files" check_charts
   step "$stage_name" "List the third-party images" list_images
   step "$stage_name" "Scan the images, minor findings" show_findings
   step "$stage_name" "Scan the images, high and critical findings" check_findings

@@ -11,6 +11,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 - Sync agent: Flux 2.10.0.
 - Pipeline: a plain local script in this repo.
 - Metrics: Prometheus, from the official Helm chart 29.49.0 (Prometheus v3.16.0), in the real stack only.
+- Image scanner: Trivy Operator v0.36.1, from Aqua Security's Helm chart 0.38.1, in the real stack only.
 
 ## Setup
 Run these from the root of this repo. The script tests use bats, kept as git submodules in `script-tests/`. Clone with `git clone --recurse-submodules <url>`, or fetch them in an existing copy with `git submodule update --init`.
@@ -163,7 +164,7 @@ Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
-- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the metrics collector (see Metrics).
+- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the metrics collector and the image scanner (see Metrics and Image scanner).
 - `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
@@ -183,7 +184,7 @@ kubectl apply --dry-run=client -k prod
 Each line of the output should end with `(dry run)`, with no errors.
 
 ### Check the test stack
-Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace and its metrics collector:
+Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace, its metrics collector and its image scanner:
 ```sh
 kubectl kustomize test
 diff <(kubectl kustomize prod) <(kubectl kustomize test)
@@ -236,30 +237,51 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 
 Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
 
-A passing run ends with `Pipeline passed`.
+A passing run ends with `Pipeline passed`. A run that failed or was stopped ends with `Pipeline failed or was stopped`, printed after image cleanup, so image cleanup's own `PASSED: Image cleanup` line just above it is only that stage's result.
 
 ### Third-party image scan
 The web image is scanned in its own pipeline, so this stage scans the other images a release set can bring into the real stack. It lists them from two places:
 
 - The real stack's own files, built with Kustomize, such as the log reader in `prod/log-reader-patch.yaml`.
-- The Prometheus chart, filled in by Helm at the version pinned in `prod/metrics-chart.yaml`, with the same settings file the sync agent gives it, `prod/metrics-values.yaml`. Only the parts the settings switch on are listed.
+- Every chart in `prod/`, filled in by Helm with the same settings file the sync agent gives it. Only the parts the settings switch on are listed. Each chart has three files: `<name>-chart.yaml`, where the sync agent finds it, `<name>.yaml`, its HelmRelease, and `<name>-values.yaml`, its settings. An OCI source, such as `prod/metrics-chart.yaml`, names the chart and its version itself; a Helm repository, such as `prod/scanner-chart.yaml`, holds many charts, so the HelmRelease names the chart and its pinned version.
 
-An image added to either place later is picked up on its own. The sync agent's own images and the cluster's system images are installed outside the desired state, so they are not scanned here.
+The stage first checks that the real stack holds as many HelmReleases as `prod/` has `<name>-chart.yaml` files, and fails if not, so a chart added without its three files can't skip the scan. An image added to the real stack's files or to a chart later is picked up on its own. The sync agent's own images and the cluster's system images are installed outside the desired state, so they are not scanned here; the image scanner in the cluster covers them (see Image scanner).
 
 Each image is scanned twice. The first pass shows unknown, low and medium findings, and never stops the run. The second stops the run on high and critical findings, whether or not a fix exists, after every image has been scanned, so one run shows all of them. An image that can't be fetched or scanned stops the run too. The first scan downloads Trivy's list of known problems, so it takes longer.
 
-A high or critical finding that was reviewed and has no fix yet can be let through on the allow list, `.trivyignore.yaml`. Each entry names the finding's ID, why it is allowed, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image, under `paths` (the first column of Trivy's findings, such as `bin/prometheus`); for a system package, it is the package and its exact version, under `purls` (such as `pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1`). The same ID in another file still stops the run, and after the end date the finding stops the run again:
+A reviewed high or critical finding with no fixed image yet can be let through in one of two ways, depending on whether its risky code runs here.
+
+**Not affected:** the risky code never runs here, such as an SSH flaw in a program that runs no SSH server. These are statements in `vex.openvex.json`, an [OpenVEX](https://openvex.dev) document, with the status `not_affected`, a standard justification such as `vulnerable_code_not_in_execute_path`, and the reason in `impact_statement`. Each statement names the image as its product and the vulnerable package, at its exact version, as a subcomponent. So it only covers that image, and it stops matching by itself when the package version changes, which brings the finding back for a fresh review. It has no end date:
+```json
+{
+  "vulnerability": { "name": "CVE-2026-12345" },
+  "products": [
+    {
+      "@id": "pkg:oci/prometheus?repository_url=quay.io/prometheus/prometheus",
+      "subcomponents": [{ "@id": "pkg:golang/golang.org/x/net@v0.61.0" }]
+    }
+  ],
+  "status": "not_affected",
+  "justification": "vulnerable_code_not_in_execute_path",
+  "impact_statement": "Only reachable through a feature this program does not use."
+}
+```
+
+The image product is `pkg:oci/<image name>?repository_url=<registry>/<repository>`, with Docker Hub images under `index.docker.io`. The package is the purl Trivy reports for it, such as `pkg:golang/...`, `pkg:deb/debian/...` or `pkg:apk/alpine/...`. A statement that doesn't match leaves the finding in place, so a mistake shows up as a stopped run.
+
+**Accepted for now:** the risky code does run here, but the risk is accepted until a fixed image exists. These go on the allow list, `.trivyignore.yaml`. Each entry names the finding's ID, why it is accepted, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image, under `paths` (the first column of Trivy's findings, such as `bin/prometheus`); for a system package, it is the package and its exact version, under `purls` (such as `pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1`). The same ID in another file still stops the run, and after the end date the finding stops the run again:
 ```yaml
 vulnerabilities:
   - id: CVE-2026-12345
-    statement: Only reachable through a feature the cluster does not use. No fixed release yet.
+    statement: Reachable only from inside the cluster. No fixed release yet.
     paths:
       - bin/prometheus
     expired_at: 2026-12-31
 ```
 
-Before an entry ends, check whether a newer image or chart version has the fix. If one does, update to it and remove the entry. If not, review the finding again and move its date.
+Before an allow list entry ends, check whether a newer image or chart version has the fix. If one does, update to it and remove the entry. If not, review the finding again and move its date.
 
+References: https://trivy.dev/latest/docs/supply-chain/vex/file/ and https://trivy.dev/latest/docs/configuration/filtering/
 Reference: https://trivy.dev/latest/docs/configuration/filtering/
 
 ### Starting on a test branch
@@ -383,7 +405,7 @@ Garbage collect removes only the layers that no image points to. It runs while n
 ## Script tests
 `./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in the chart with one third-party image, so the image scan has one to scan, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
+- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
 
 The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -400,7 +422,7 @@ Each one is then pinned to a release tag, by checking out the tag in the submodu
 After each sync, a health check confirms the web app is up. It has two parts:
 
 - `base/deployment.yaml` has a readiness probe. Every 10 seconds, the cluster asks the web app for its front page. The app counts as up only while it answers. Three missed answers in a row mark it as down.
-- `sync/apply.yaml` has `wait: true`. After each sync, Flux waits up to 2 minutes for the app and the metrics collector to be up, and reports the result as the cluster's status.
+- `sync/apply.yaml` has `wait: true`. After each sync, Flux waits up to 2 minutes for the app, the metrics collector and the image scanner to be up, and reports the result as the cluster's status.
 
 The check only reports. Nothing restarts or rolls back the app automatically.
 
@@ -431,7 +453,7 @@ The metrics collector is Prometheus. It gathers numbers over time from the clust
 - `prod/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
 - `prod/metrics.yaml` installs the chart, with the settings in `prod/metrics-values.yaml`. Kustomize turns that file into a ConfigMap whose name carries a hash of the file, and `prod/kustomizeconfig.yaml` writes that name into the HelmRelease, so a settings change reaches the chart at once. The pipeline gives the same file to Helm for the third-party image scan. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
 - The cluster's basic health is memory use and restarts. Memory use comes from the chart's default scrape jobs, which read it from the cluster. Restart counts come from kube-state-metrics, which turns each pod's state in all namespaces into numbers. Its memory is capped at 64 MiB.
-- The sync agent's numbers are sync results and how long syncs take. Flux's own pods report how long each sync takes, and the chart's default scrape jobs read them. kube-state-metrics turns each Flux item into one `gotk_resource_info` number, with its ready state and revision, following Flux's monitoring guide. It covers the three item types this repo uses: Kustomization, HelmRelease and OCIRepository.
+- The sync agent's numbers are sync results and how long syncs take. Flux's own pods report how long each sync takes, and the chart's default scrape jobs read them. kube-state-metrics turns each Flux item into one `gotk_resource_info` number, with its ready state and revision, following Flux's monitoring guide. It covers three of the item types this repo uses: Kustomization, HelmRelease and OCIRepository. The image scanner's HelmRepository is not covered.
 - The web server's numbers are requests, errors and response times. nginx sends one line per request over syslog to a log reader, [Fluent Bit](https://fluentbit.io), which runs as a second container in the web pod, in the real stack only. `prod/log-reader.yaml` holds its settings, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with its memory capped at 64 MiB. It reads each line with a regex parser and turns it into numbers with its `log_to_metrics` filter. It serves the numbers on port 4040, which the web service does not open. Its line format must match the `reader` format in the web repo's `nginx.conf`. The patch also gives the web pod the `prometheus.io/scrape` and `prometheus.io/port` annotations, so the chart's default `kubernetes-pods` scrape job collects these numbers.
 - It has no address outside the cluster.
 
@@ -566,3 +588,40 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/assets/missing.js
 Within a minute, `nginx_http_requests_total{status="404"}` goes up by one.
 
 Reference: https://docs.fluentbit.io/manual/data-pipeline/filters/log_to_metrics
+
+## Image scanner
+The image scanner is [Trivy Operator](https://aquasecurity.github.io/trivy-operator/). It keeps checking every image running in the cluster for known security problems: the app's, the metrics stack's, its own, the sync agent's and the cluster's system parts. It catches problems found after an image passed the pipeline's scan, without waiting for a new run. Its findings stop nothing: they are read by hand. It runs in the real stack only.
+
+- `prod/scanner-chart.yaml` tells the sync agent where Aqua Security's Helm repository is, and `prod/scanner.yaml` installs the `trivy-operator` chart from it, pinned to one exact chart version, which also pins its images. The chart's own item types, such as VulnerabilityReport, are created with it.
+- `prod/scanner-values.yaml` holds its settings, read the same way as the metrics collector's. Only image scanning is on: its settings, access rules, secrets and compliance checks are switched off to save memory.
+- Each scan job starts on the node from the image it scans and reads its root folder (Trivy's `rootfs` mode), so no image is fetched from a registry. The web image's `localhost:5001` address only works for the node, not from inside a pod. `rootfs` mode reads compiled programs and system packages, as the pipeline's image scan does; `filesystem` mode is for source folders and skips compiled programs, so it would miss every Go library finding. Both need Trivy to run as root in the scan jobs.
+- One scan job runs at a time. A shared Trivy server keeps the list of known problems on a 2 GiB disk in the cluster, so the jobs don't each download it. Each image is scanned again after 24 hours.
+- Memory caps: 256 MiB for the scanner, 500 MB for each scan job and 1 GiB for the shared server.
+- The chart pins Trivy 0.76.1, and `prod/scanner-values.yaml` raises it to 0.76.2, a patch release with updated libraries. When the chart version is raised, check whether the chart's own Trivy is newer, and drop the override if so.
+- It reports each image's findings as a VulnerabilityReport, and serves the counts per image as numbers on port 8080. Its pod has the `prometheus.io/scrape` and `prometheus.io/port` annotations, so the collector's default `kubernetes-pods` scrape job gathers them.
+- It shows every finding, including those on the pipeline's allow list and in its VEX file, because those only decide what stops a pipeline run.
+- Some ratings show as UNKNOWN in its reports although Trivy rates them, for example HIGH. Trivy Operator v0.32.0 and newer rebuild each rating from the source Trivy names for it, and when Trivy takes a rating from another vendor it names no source, so the rating is lost (upstream issues https://github.com/aquasecurity/trivy-operator/issues/3022 and https://github.com/aquasecurity/trivy-operator/issues/3147). This hits most Go library and Alpine package findings. The findings themselves, with their IDs and versions, are all there. Read UNKNOWN as "check its rating with the pipeline's scan or `trivy image`" until a fixed release is out.
+
+To update it, change `version` in `prod/scanner.yaml` to a newer chart version.
+
+### Check the image scanner
+See whether the sync agent installed it:
+```sh
+flux get helmreleases -n calendar-notes
+```
+
+`True` under `READY` for `trivy-operator` means it is installed and running.
+
+List the findings report of every running image. The first round of scans takes a few minutes, one image at a time:
+```sh
+kubectl get vulnerabilityreports --all-namespaces --output wide
+```
+
+Each row is one container's image, with its counts of critical, high, medium and low findings. The sync agent's images are in `flux-system`, and the cluster's own parts are in `kube-system` and `local-path-storage`.
+
+With the collector open as in "Check the metrics collector", go to Query and run this. It shows the findings per image and severity:
+```
+sum by (namespace, image_repository, image_tag, severity) (trivy_image_vulnerabilities)
+```
+
+Reference: https://aquasecurity.github.io/trivy-operator/latest/

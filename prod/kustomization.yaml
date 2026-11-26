@@ -9,11 +9,17 @@ resources:
   - metrics-chart.yaml
   - metrics.yaml
   - log-reader.yaml
+  - scanner-chart.yaml
+  - scanner.yaml
 configMapGenerator:
   # The Prometheus chart's settings, read by the HelmRelease in metrics.yaml. The name gets a hash of the file, so a change reaches the chart at once.
   - name: prometheus-values
     files:
       - values.yaml=metrics-values.yaml
+  # The image scanner's settings, read by the HelmRelease in scanner.yaml, named the same way.
+  - name: trivy-operator-values
+    files:
+      - values.yaml=scanner-values.yaml
 configurations:
   - kustomizeconfig.yaml
 patches:
