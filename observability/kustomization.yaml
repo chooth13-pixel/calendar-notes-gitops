@@ -1,4 +1,4 @@
-# The observability stack of the real stack: the metrics collector and the image scanner. The sync agent applies it as its own item (sync/observability.yaml), apart from the web app in prod/, so a broken observability stack never makes the web app look failed.
+# The observability stack of the real stack: the metrics collector, the image scanner and the dashboards. The sync agent applies it as its own item (sync/observability.yaml), apart from the web app in prod/, so a broken observability stack never makes the web app look failed.
 # It uses the namespace that prod/ creates.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -8,6 +8,8 @@ resources:
   - metrics.yaml
   - scanner-chart.yaml
   - scanner.yaml
+  - dashboards-chart.yaml
+  - dashboards.yaml
 configMapGenerator:
   # The Prometheus chart's settings, read by the HelmRelease in metrics.yaml. The name gets a hash of the file, so a change reaches the chart at once.
   - name: prometheus-values
@@ -17,5 +19,9 @@ configMapGenerator:
   - name: trivy-operator-values
     files:
       - values.yaml=scanner-values.yaml
+  # The dashboards' settings, read by the HelmRelease in dashboards.yaml, named the same way.
+  - name: grafana-values
+    files:
+      - values.yaml=dashboards-values.yaml
 configurations:
   - kustomizeconfig.yaml

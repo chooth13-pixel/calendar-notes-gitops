@@ -1,0 +1,40 @@
+# The Grafana chart's settings. The sync agent reads them through the grafana-values ConfigMap (see dashboards.yaml and kustomization.yaml), and the pipeline gives the same file to Helm, to list the chart's images for the third-party image scan.
+# Node port 30082 is mapped to localhost:8082 in cluster/kind-config.yaml, on the local machine only.
+service:
+  type: NodePort
+  nodePort: 30082
+# No disk: the data source here, and later the views, come only from the repo's files, so a restart brings them all back. Changes made in the browser are lost on restart. The numbers themselves stay with the metrics collector.
+persistence:
+  enabled: false
+# The chart's own test pod only runs with "helm test", which the sync agent never runs, so its image is left out.
+testFramework:
+  enabled: false
+# A memory cap keeps the local machine responsive. Grafana's own minimum is 512 MB: under 256 MiB it started too slowly to pass its liveness check.
+resources:
+  requests:
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+grafana.ini:
+  # Visitors see the dashboards with no login, as viewers who can't change anything. To give them more, change org_role.
+  auth.anonymous:
+    enabled: true
+    org_role: Viewer
+  # Grafana's bundled data source plugins that aren't used here are never loaded, so their code never runs. Their known security findings are "not affected" statements in vex.openvex.json; enabling a plugin here means removing its statements there, so the pipeline's scan checks it again.
+  plugins:
+    disable_plugins: grafana-postgresql-datasource,grafana-pyroscope-datasource,jaeger,loki,mssql,mysql,opentsdb,tempo
+  # The stack works offline, so Grafana doesn't call home for updates or usage reports.
+  analytics:
+    check_for_updates: false
+    reporting_enabled: false
+# The metrics collector, as the one data source, read through its service inside the cluster.
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        url: http://prometheus-server.calendar-notes.svc
+        access: proxy
+        isDefault: true
+        editable: false

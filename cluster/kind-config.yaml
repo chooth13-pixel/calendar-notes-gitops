@@ -17,3 +17,8 @@ nodes:
         hostPort: 8081
         listenAddress: 127.0.0.1
         protocol: TCP
+      # Dashboards, in the real stack only.
+      - containerPort: 30082
+        hostPort: 8082
+        listenAddress: 127.0.0.1
+        protocol: TCP

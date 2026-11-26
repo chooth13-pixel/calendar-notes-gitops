@@ -5,24 +5,36 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 ## Build-time choices
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
 - Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs Helm 3.8 or newer, which can fill in charts kept in OCI registries, and [Trivy](https://trivy.dev) for the third-party image scan.
-- Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37. The local image registry runs as a separate container linked to it. The addresses for the real app and the test stack are set when the cluster is created.
+- Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37. The local image registry runs as a separate container linked to it. The addresses for the real app, the test stack and the dashboards are set when the cluster is created.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`. Rebuilding the cluster loses its link to the registry, so repeat the link steps below after every rebuild.
-- Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`. Set in `cluster/kind-config.yaml`.
+- Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`, and the dashboards are `localhost:8082`. Set in `cluster/kind-config.yaml`, on the local machine only.
 - Sync agent: Flux 2.10.1.
 - Pipeline: a plain local script in this repo.
 - Metrics: Prometheus, from the official Helm chart 29.49.0 (Prometheus v3.16.0), in the real stack only.
 - Image scanner: Trivy Operator v0.36.1, from Aqua Security's Helm chart 0.38.1, in the real stack only.
+- Dashboards: Grafana 13.3.2, from the Grafana community's Helm chart 14.6.1, in the real stack only.
 
-## Setup
+## GitOps
+How the cluster is set up, what it should run, and how a change gets there: the desired state, the pipeline, promotion and the health check.
+
+### Setup
 Run these from the root of this repo. The script tests use bats, kept as git submodules in `script-tests/`. Clone with `git clone --recurse-submodules <url>`, or fetch them in an existing copy with `git submodule update --init`.
 
-### 1. Create the cluster
+#### 1. Create the cluster
 ```sh
 kind create cluster --config cluster/kind-config.yaml
 ```
+
+> **Note:** The addresses can't be changed on a running cluster. To add or change one in `cluster/kind-config.yaml`, delete the cluster and create it again, then repeat every setup step below:
+> ```sh
+> kind delete cluster --name calendar-notes
+> kind create cluster --config cluster/kind-config.yaml
+> ```
+> This loses everything inside the cluster, such as the collector's numbers. The registry runs outside the cluster, so its images stay.
+
 Reference: https://kind.sigs.k8s.io/docs/user/configuration/
 
-### 2. Create the image registry
+#### 2. Create the image registry
 ```sh
 docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --name calendar-notes-registry registry:3
 ```
@@ -40,7 +52,7 @@ Then repeat step 3, because the new container is not yet linked to the cluster.
 
 Reference: https://hub.docker.com/_/registry
 
-### 3. Link the registry to the cluster
+#### 3. Link the registry to the cluster
 Repeat this step after every cluster rebuild.
 
 Connect the registry to the kind network:
@@ -58,7 +70,7 @@ Add the registry's address to it:
 docker exec calendar-notes-control-plane sh -c 'echo "[host.\"http://calendar-notes-registry:5000\"]" > /etc/containerd/certs.d/localhost:5001/hosts.toml'
 ```
 
-### 4. Check the registry
+#### 4. Check the registry
 From this machine:
 ```sh
 curl -s http://localhost:5001/v2/
@@ -78,7 +90,7 @@ docker exec calendar-notes-control-plane crictl pull localhost:5001/calendar-not
 
 The pull should print `Image is up to date for` followed by an image ID. That means the link from step 3 works and the cluster can pull images.
 
-### 5. Install the sync agent
+#### 5. Install the sync agent
 Flux is the sync agent. It keeps the cluster matching the desired state. This step only installs it. Step 6 tells it what to follow.
 
 Check that the cluster is ready for Flux:
@@ -102,7 +114,7 @@ To upgrade Flux later, replace the flux tool with the new version, then run the 
 
 Reference: https://fluxcd.io/flux/installation/
 
-### 6. Point the sync agent at the desired state
+#### 6. Point the sync agent at the desired state
 Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-gitops:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it: the web app (`sync/apply.yaml`) and the observability stack (`sync/observability.yaml`), as two items, each with its own status.
 
 Tell Flux to follow it:
@@ -120,13 +132,13 @@ Check that Flux has applied it:
 flux get all -A
 ```
 
-Both the `ocirepository` and the `kustomization` lines should show `True` under `READY`. The web app then answers at `localhost:8080`.
+The `ocirepository` line and both `kustomization` lines, `calendar-notes-prod` and `calendar-notes-observability`, should show `True` under `READY`. The web app then answers at `localhost:8080`.
 
 Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-cluster address, `calendar-notes-registry:5000`. `.sourceignore` keeps the package to `base/`, `prod/` and `observability/`.
 
 Reference: https://fluxcd.io/flux/cheatsheets/oci-artifacts/
 
-### 7. Give the pipelines their access
+#### 7. Give the pipelines their access
 The pipelines get their own login, which can only create and wipe the test stack in the `calendar-notes-test` namespace. It can't change the real stack or create namespaces. `cluster/pipeline-access.yaml` sets up the namespace, the login, what it may do, and its long-lived token. The namespace stays; only the stack inside it is created and wiped.
 
 Apply it once, with your admin login:
@@ -162,18 +174,18 @@ The first line should name `system:serviceaccount:calendar-notes-test:pipeline`.
 
 Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 
-## Desired state
+### Desired state
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
 - `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the web server's log reader (see Metrics).
-- `observability/`: the real stack's observability stack: the metrics collector and the image scanner (see Metrics and Image scanner). It uses the namespace that `prod/` creates, and the sync agent applies it as its own item, so a broken observability stack never makes the web app look failed. The test stack has none.
+- `observability/`: the real stack's observability stack: the metrics collector, the image scanner and the dashboards (see Metrics, Image scanner and Dashboards). It uses the namespace that `prod/` creates, and the sync agent applies it as its own item, so a broken observability stack never makes the web app look failed. The test stack has none.
 - `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
 The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`. Stacks build on `base/`, never on each other.
 
-### Check the desired state
+#### Check the desired state
 Print the full desired state, the web app and the observability stack:
 ```sh
 kubectl kustomize prod
@@ -188,7 +200,7 @@ kubectl apply --dry-run=client -k observability
 
 Each line of the output should end with `(dry run)`, with no errors.
 
-### Check the test stack
+#### Check the test stack
 Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace and its log reader. The observability stack is in its own folder, so it is not part of the diff:
 ```sh
 kubectl kustomize test
@@ -197,7 +209,7 @@ diff <(kubectl kustomize prod) <(kubectl kustomize test)
 
 Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/
 
-### Run something in the test stack
+#### Run something in the test stack
 `test-stack.sh` runs one command inside a fresh test stack. It uses the pipelines' own login, so name their key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
 PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
@@ -218,7 +230,7 @@ The key file only covers the script's own steps. The command itself runs with yo
 > KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
 > ```
 
-## Pipeline
+### Pipeline
 `pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the `calendar-notes-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
 WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
@@ -244,7 +256,7 @@ Runs go one at a time. A run takes a lock folder in the system's temp folder as 
 
 A passing run ends with `Pipeline passed`. A run that failed or was stopped ends with `Pipeline failed or was stopped`, printed after image cleanup, so image cleanup's own `PASSED: Image cleanup` line just above it is only that stage's result.
 
-### Third-party image scan
+#### Third-party image scan
 The web image is scanned in its own pipeline, so this stage scans the other images a release set can bring into the real stack. It lists them from two places:
 
 - The real stack's own files in `prod/` and `observability/`, built with Kustomize, such as the log reader in `prod/log-reader-patch.yaml`.
@@ -289,7 +301,7 @@ Before an allow list entry ends, check whether a newer image or chart version ha
 References: https://trivy.dev/latest/docs/supply-chain/vex/file/ and https://trivy.dev/latest/docs/configuration/filtering/
 Reference: https://trivy.dev/latest/docs/configuration/filtering/
 
-### Starting on a test branch
+#### Starting on a test branch
 Git hooks in `.githooks/` start the pipeline on their own whenever a test branch changes: a commit, a merge (fast-forward or not) or a rebase. The command waits for the run and shows its output. A change on any other branch starts nothing. A commit on `main`, including a merge commit, is refused, because `main` only moves when a run passes. Switch the hooks on once in each copy of the repo:
 ```sh
 git config core.hooksPath .githooks
@@ -311,7 +323,7 @@ git config pipeline.kubeconfig <key-file>
 
 A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is only behind, makes no commit, so it is not refused. Only the pipeline should move `main`.
 
-### Test branches
+#### Test branches
 Every change reaches `main` through a test branch, named `test/<name>`:
 
 - **Test version:** the `calendar-notes-web` pipeline makes a `test/web-<version>` branch for each new web version, in this repo's folder, and its commit starts a run. The `calendar-notes-web` pipeline refuses to send one while this folder has uncommitted changes.
@@ -319,7 +331,7 @@ Every change reaches `main` through a test branch, named `test/<name>`:
 
 `main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and `main` matches the newest release set. A change is tested with the versions on `main`.
 
-### Versions and release sets
+#### Versions and release sets
 - **Version:** `VERSION` holds the major and minor number, such as `0.1`, which is changed by hand. Each passing run gets the next patch number, one higher than the newest release set. A version is never reused.
 - **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `calendar-notes-gitops` and `calendar-notes-web` versions that passed together. It is the only record of the version.
 
@@ -328,7 +340,7 @@ To list the release sets, newest first, with what each one holds:
 git tag --list 'release/*' --sort=-version:refname -n5
 ```
 
-### Promotion
+#### Promotion
 `promote.sh` makes a release set the new desired state, so it becomes what runs in the real stack. It is the only way to change the real stack, and it starts no pipeline run. Run it from `main`, so the newest copy of the script, with all its checks, does the promotion. Name the release set to promote, whether the newest one or an earlier one for a rollback. The folder stays where it is:
 ```sh
 ./promote.sh release/<version>
@@ -364,7 +376,7 @@ To see what is live:
 git tag --points-at promoted
 ```
 
-### Rollback
+#### Rollback
 A rollback promotes an earlier release set again, and the sync agent applies it. Roll back when the health check fails after a promotion (see Health check below), or when the live version misbehaves. It starts no pipeline run, because the release set was already tested, and the app keeps the same address.
 
 1. Find the release set to go back to: the newest one below the live set in the list of release sets that isn't rejected. Release sets below `0.2` are retired, and rejected ones are skipped; `promote.sh` refuses both.
@@ -380,7 +392,7 @@ A rollback promotes an earlier release set again, and the sync agent applies it.
 3. Check the cluster's status again (see Check the cluster's status below).
 4. Judge the release set you rolled back from. If its web version was at fault, reject it (see Reject a release set below). If its config was at fault, leave it unmarked, so a config fix is tested with that web version, which `main` still holds.
 
-### Reject a release set
+#### Reject a release set
 Reject a release set after a rollback, when its web version was at fault. A rejected release set stays in the list of release sets as a record, but `promote.sh` refuses it, so it is never chosen for a rollback. The mark is a second annotated tag, `rejected/<version>`, on the same commit as `release/<version>`, with the reason as its message:
 ```sh
 git tag -a rejected/<version> -m "<reason>" 'release/<version>^{}'
@@ -398,7 +410,7 @@ To undo a mark made by mistake:
 git tag -d rejected/<version>
 ```
 
-### Image cleanup
+#### Image cleanup
 Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-gitops:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
 
 It removes only the version this run tested, and only when its tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
@@ -407,14 +419,14 @@ Two versions can share one image: Docker's build cache gives a web commit that l
 
 Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-gitops` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
 
-## Script tests
+### Script tests
 `./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
 - **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
 
 The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
-### Bats submodules installation
+#### Bats submodules installation
 The submodules were added once, with these commands from the repo root. A fresh clone doesn't need them: `git clone --recurse-submodules` or `git submodule update --init` fetches them.
 ```sh
 git submodule add https://github.com/bats-core/bats-core.git script-tests/bats
@@ -423,7 +435,7 @@ git submodule add https://github.com/bats-core/bats-assert.git script-tests/test
 ```
 Each one is then pinned to a release tag, by checking out the tag in the submodule and committing the change.
 
-## Health check
+### Health check
 After each sync, a health check confirms the web app is up. It has two parts:
 
 - `base/deployment.yaml` has a readiness probe. Every 10 seconds, the cluster asks the web app for its front page. The app counts as up only while it answers. Three missed answers in a row mark it as down.
@@ -431,7 +443,7 @@ After each sync, a health check confirms the web app is up. It has two parts:
 
 The check only reports. Nothing restarts or rolls back the app automatically.
 
-### Check the cluster's status
+#### Check the cluster's status
 ```sh
 flux get kustomizations -A
 ```
@@ -453,7 +465,10 @@ kubectl -n calendar-notes get pods
 
 Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-checks
 
-## Metrics
+## Observability
+What runs beside the web app to watch it, in the real stack only: the metrics collector, the image scanner and the dashboards. They live in `observability/`, which the sync agent applies as its own item.
+
+### Metrics
 The metrics collector is Prometheus. It gathers numbers over time from the cluster, the sync agent and the web server. It runs in the real stack only, so the test stack stays small and fast.
 
 - `observability/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
@@ -467,7 +482,7 @@ It is delivered like the web app: committed on a test branch, recorded in a rele
 
 To update it, change `ref.tag` in `observability/metrics-chart.yaml` to a newer chart version.
 
-### Check the metrics collector
+#### Check the metrics collector
 See whether the sync agent installed it:
 ```sh
 flux get helmreleases -n calendar-notes
@@ -484,7 +499,7 @@ Then open `localhost:9090` and go to Status, then Target health. The `prometheus
 
 Reference: https://fluxcd.io/flux/components/helm/helmreleases/
 
-### Check the cluster's health
+#### Check the cluster's health
 With the collector open as above, go to Query and run these.
 
 Memory use of each pod in `calendar-notes`, in bytes:
@@ -513,7 +528,7 @@ Deleting the pod does not count as a restart, because it is replaced by a new po
 
 Reference: https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/workload/pod-metrics.md
 
-### Check the sync agent
+#### Check the sync agent
 With the collector open as above, go to Query and run these.
 
 The state of each Flux item. `ready` is `True` when its last sync worked, `False` when it failed and `Unknown` while it runs. `revision` is what it last applied:
@@ -552,7 +567,7 @@ kubectl -n flux-system delete kustomization failure-check
 
 Reference: https://fluxcd.io/flux/monitoring/metrics/
 
-### Check the web server's numbers
+#### Check the web server's numbers
 Link `localhost:4040` to the log reader until you stop the command:
 ```sh
 kubectl -n calendar-notes port-forward deploy/calendar-notes-web 4040:4040
@@ -595,7 +610,7 @@ Within a minute, `nginx_http_requests_total{status="404"}` goes up by one.
 
 Reference: https://docs.fluentbit.io/manual/data-pipeline/filters/log_to_metrics
 
-## Image scanner
+### Image scanner
 The image scanner is [Trivy Operator](https://aquasecurity.github.io/trivy-operator/). It keeps checking every image running in the cluster for known security problems: the app's, the metrics stack's, its own, the sync agent's and the cluster's system parts. It catches problems found after an image passed the pipeline's scan, without waiting for a new run. Its findings stop nothing: they are read by hand. It runs in the real stack only.
 
 - `observability/scanner-chart.yaml` tells the sync agent where Aqua Security's Helm repository is, and `observability/scanner.yaml` installs the `trivy-operator` chart from it, pinned to one exact chart version, which also pins its images. The chart's own item types, such as VulnerabilityReport, are created with it.
@@ -610,7 +625,7 @@ The image scanner is [Trivy Operator](https://aquasecurity.github.io/trivy-opera
 
 To update it, change `version` in `observability/scanner.yaml` to a newer chart version.
 
-### Check the image scanner
+#### Check the image scanner
 See whether the sync agent installed it:
 ```sh
 flux get helmreleases -n calendar-notes
@@ -631,3 +646,38 @@ sum by (namespace, image_repository, image_tag, severity) (trivy_image_vulnerabi
 ```
 
 Reference: https://aquasecurity.github.io/trivy-operator/latest/
+
+### Dashboards
+The dashboards are [Grafana](https://grafana.com/oss/grafana/). They show the metrics collector's numbers at `localhost:8082`, which only the local machine can reach. They run in the real stack only.
+
+- `observability/dashboards-chart.yaml` tells the sync agent where the Grafana community's Helm repository is, and `observability/dashboards.yaml` installs the `grafana` chart from it, pinned to one exact chart version, which also pins its image.
+- `observability/dashboards-values.yaml` holds its settings, read the same way as the metrics collector's. The pipeline gives the same file to Helm for the third-party image scan.
+- No login: visitors see the dashboards as viewers (Grafana's Viewer role), who can't change anything. `auth.anonymous.org_role` sets that role.
+- The collector is its one data source, read through the `prometheus-server` service inside the cluster. It is set in the settings file, not in the browser.
+- No disk: everything Grafana shows comes from the repo's files, so a restart brings it all back. Changes made in the browser are lost on restart. Grafana keeps no numbers itself; they stay with the collector.
+- Grafana's bundled data source plugins that aren't used here (PostgreSQL, Pyroscope, Jaeger, Loki, MSSQL, MySQL, OpenTSDB and Tempo) are never loaded (`disable_plugins`). Their known findings are "not affected" statements in `vex.openvex.json`. To use one, remove it from `disable_plugins` and remove its statements, so the pipeline's scan checks it again.
+- It doesn't check for updates or send usage reports, because the stack works offline.
+- Its memory is capped at 512 MiB, Grafana's own minimum. With less, it starts too slowly to pass its liveness check, and the cluster keeps restarting it.
+
+To update it, change `version` in `observability/dashboards.yaml` to a newer chart version.
+
+#### Check the dashboards
+See whether the sync agent installed it:
+```sh
+flux get helmreleases -n calendar-notes
+```
+
+`True` under `READY` for `grafana` means it is installed and running.
+
+Open `localhost:8082` in a browser. The home page opens with no login.
+
+Viewers can't see the data source settings, so check the link to the collector as the admin. The chart makes a random admin password and keeps it in the `grafana` secret:
+```sh
+kubectl -n calendar-notes get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+Sign in as `admin` with it, go to Connections, Data sources, open `Prometheus`, and select Test. A success message means the dashboards can read the collector's numbers.
+
+Still signed in, go to Connections, Add new connection, and search for MySQL, Loki or Tempo. None of the eight disabled plugins should be offered.
+
+Reference: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/grafana/#anonymous-authentication
