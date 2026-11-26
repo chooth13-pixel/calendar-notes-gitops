@@ -4,10 +4,10 @@
 #
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>),
 #                        everything is committed, and main has not moved past it.
-#   Desired-state check: the real stack (prod/) and the test stack (test/) both build.
+#   Desired-state check: the real stack's web app (prod/), its observability stack (observability/) and the test stack (test/) all build.
 #                        base/ is built as part of both. It needs no cluster.
 #   Third-party image scan: every image the real stack names, other than the web image, is scanned for known security problems,
-#                        including the images inside every chart, which Helm fills in from its prod/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. Lower findings are only shown.
+#                        including the images inside every chart, which Helm fills in from its observability/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. Lower findings are only shown.
 #                        High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. It needs Helm, Trivy and the internet.
 #   Integration run:     the end-to-end tests of the pinned web version run in a fresh test stack,
 #                        which is always wiped. It needs WEB_REPO, PIPELINE_KUBECONFIG, Node and npm.
@@ -168,47 +168,47 @@ field_of() {
   awk -v field="$field:" '$1 == field && $2 != "" { print $2; exit }' "$file"
 }
 
-# chart_names: prints the name of every chart in prod/, taken from its <name>-chart.yaml file. Each chart also has <name>.yaml, its HelmRelease, and <name>-values.yaml, its settings.
+# chart_names: prints the name of every chart in observability/, taken from its <name>-chart.yaml file. Each chart also has <name>.yaml, its HelmRelease, and <name>-values.yaml, its settings.
 chart_names() {
   local source
-  for source in prod/*-chart.yaml; do [ -e "$source" ] && basename "$source" -chart.yaml; done
+  for source in observability/*-chart.yaml; do [ -e "$source" ] && basename "$source" -chart.yaml; done
 }
 
 # chart_args: prints the chart and version arguments helm needs for one chart. An OCI source names the chart in its url and the version in its tag. A Helm repository holds many charts, so the HelmRelease names the chart and its version.
 # Use it as: chart_args <name>
 chart_args() {
   local name=$1 url
-  url=$(field_of url "prod/$name-chart.yaml")
-  [[ "$url" == oci://* ]] && { echo "$url --version $(field_of tag "prod/$name-chart.yaml")"; return 0; }
-  echo "$(field_of chart "prod/$name.yaml") --repo $url --version $(field_of version "prod/$name.yaml")"
+  url=$(field_of url "observability/$name-chart.yaml")
+  [[ "$url" == oci://* ]] && { echo "$url --version $(field_of tag "observability/$name-chart.yaml")"; return 0; }
+  echo "$(field_of chart "observability/$name.yaml") --repo $url --version $(field_of version "observability/$name.yaml")"
 }
 
 # render_chart: prints one chart filled in with its settings file, as the sync agent installs it. chart_args prints several arguments, so it is left unquoted on purpose.
 # Use it as: render_chart <name>
 render_chart() {
   local name=$1
-  "$helm" template "$name" $(chart_args "$name") --namespace calendar-notes --values "prod/$name-values.yaml"
+  "$helm" template "$name" $(chart_args "$name") --namespace calendar-notes --values "observability/$name-values.yaml"
 }
 
-# render_charts: prints every chart in prod/ filled in, and fails when one can't be.
+# render_charts: prints every chart in observability/ filled in, and fails when one can't be.
 render_charts() {
   local name
   for name in $(chart_names); do render_chart "$name" || return 1; done
 }
 
-# check_charts: fails when the real stack holds a different number of HelmReleases than prod/ has <name>-chart.yaml files, because a chart without its three files would not be scanned.
+# check_charts: fails when the observability stack holds a different number of HelmReleases than observability/ has <name>-chart.yaml files, because a chart without its three files would not be scanned.
 check_charts() {
   local releases charts
-  releases=$("$kubectl" kustomize prod | grep -c '^kind: HelmRelease$')
+  releases=$("$kubectl" kustomize observability | grep -c '^kind: HelmRelease$')
   charts=$(chart_names | wc -l)
   [ "$releases" -eq "$charts" ] && { echo "$charts charts: $(chart_names | tr '\n' ' ')"; return 0; }
-  echo "prod/ has $releases HelmReleases but $charts charts. Give each chart its <name>-chart.yaml, <name>.yaml and <name>-values.yaml in prod/."; return 1
+  echo "observability/ has $releases HelmReleases but $charts charts. Give each chart its <name>-chart.yaml, <name>.yaml and <name>-values.yaml in observability/."; return 1
 }
 
 # image_lines: prints the image of every container the real stack names, from its own files and from every filled-in chart.
 # The sed keeps only "image:" lines, and drops the dash, the quotes and the spaces around the name.
 image_lines() {
-  { "$kubectl" kustomize prod && render_charts; } | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
+  { "$kubectl" kustomize prod && "$kubectl" kustomize observability && render_charts; } | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
 }
 
 # list_images: writes every third-party image to the images file, once each and without the web image, then shows them.
@@ -217,7 +217,7 @@ list_images() {
   local images
   images=$(image_lines) || return 1
   grep -v "^$registry/$web_images:" <<< "$images" | sort -u > "$images_file"
-  [ -s "$images_file" ] || { echo "No third-party images found in prod/."; return 1; }
+  [ -s "$images_file" ] || { echo "No third-party images found in prod/ or observability/."; return 1; }
   cat "$images_file"
 }
 
@@ -514,6 +514,7 @@ branch_check() {
 desired_state_check() {
   local stage_name=$1
   step "$stage_name" "Build the real stack" build_stack prod
+  step "$stage_name" "Build the observability stack" build_stack observability
   step "$stage_name" "Build the test stack" build_stack test
 }
 

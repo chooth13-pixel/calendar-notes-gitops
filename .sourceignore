@@ -1,4 +1,5 @@
-# Keep the desired state package small: only base/ and prod/ go in.
+# Keep the desired state package small: only base/, prod/ and observability/ go in.
 /*
 !/base
 !/prod
+!/observability

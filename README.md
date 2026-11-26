@@ -103,7 +103,7 @@ To upgrade Flux later, replace the flux tool with the new version, then run the 
 Reference: https://fluxcd.io/flux/installation/
 
 ### 6. Point the sync agent at the desired state
-Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-gitops:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it.
+Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-gitops:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it: the web app (`sync/apply.yaml`) and the observability stack (`sync/observability.yaml`), as two items, each with its own status.
 
 Tell Flux to follow it:
 ```sh
@@ -122,7 +122,7 @@ flux get all -A
 
 Both the `ocirepository` and the `kustomization` lines should show `True` under `READY`. The web app then answers at `localhost:8080`.
 
-Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-cluster address, `calendar-notes-registry:5000`. `.sourceignore` keeps the package to `base/` and `prod/`.
+Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-cluster address, `calendar-notes-registry:5000`. `.sourceignore` keeps the package to `base/`, `prod/` and `observability/`.
 
 Reference: https://fluxcd.io/flux/cheatsheets/oci-artifacts/
 
@@ -166,27 +166,30 @@ Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
-- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the metrics collector and the image scanner (see Metrics and Image scanner).
+- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the web server's log reader (see Metrics).
+- `observability/`: the real stack's observability stack: the metrics collector and the image scanner (see Metrics and Image scanner). It uses the namespace that `prod/` creates, and the sync agent applies it as its own item, so a broken observability stack never makes the web app look failed. The test stack has none.
 - `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
 The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`. Stacks build on `base/`, never on each other.
 
 ### Check the desired state
-Print the full desired state:
+Print the full desired state, the web app and the observability stack:
 ```sh
 kubectl kustomize prod
+kubectl kustomize observability
 ```
 
 Ask the cluster whether it is valid, without changing anything:
 ```sh
 kubectl apply --dry-run=client -k prod
+kubectl apply --dry-run=client -k observability
 ```
 
 Each line of the output should end with `(dry run)`, with no errors.
 
 ### Check the test stack
-Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace, its metrics collector and its image scanner:
+Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace and its log reader. The observability stack is in its own folder, so it is not part of the diff:
 ```sh
 kubectl kustomize test
 diff <(kubectl kustomize prod) <(kubectl kustomize test)
@@ -231,7 +234,7 @@ Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has six stages:
 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
-- **Desired-state check:** the real stack (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of both. It needs no cluster.
+- **Desired-state check:** the real stack's web app (`prod/`), its observability stack (`observability/`) and the test stack (`test/`) all build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
 - **Third-party image scan:** every image the real stack names, other than the web image, is scanned with Trivy for known security problems, including the images inside the Prometheus chart. See Third-party image scan below. It needs Helm, Trivy and the internet.
 - **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `calendar-notes-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
 - **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
@@ -244,10 +247,10 @@ A passing run ends with `Pipeline passed`. A run that failed or was stopped ends
 ### Third-party image scan
 The web image is scanned in its own pipeline, so this stage scans the other images a release set can bring into the real stack. It lists them from two places:
 
-- The real stack's own files, built with Kustomize, such as the log reader in `prod/log-reader-patch.yaml`.
-- Every chart in `prod/`, filled in by Helm with the same settings file the sync agent gives it. Only the parts the settings switch on are listed. Each chart has three files: `<name>-chart.yaml`, where the sync agent finds it, `<name>.yaml`, its HelmRelease, and `<name>-values.yaml`, its settings. An OCI source, such as `prod/metrics-chart.yaml`, names the chart and its version itself; a Helm repository, such as `prod/scanner-chart.yaml`, holds many charts, so the HelmRelease names the chart and its pinned version.
+- The real stack's own files in `prod/` and `observability/`, built with Kustomize, such as the log reader in `prod/log-reader-patch.yaml`.
+- Every chart in `observability/`, filled in by Helm with the same settings file the sync agent gives it. Only the parts the settings switch on are listed. Each chart has three files: `<name>-chart.yaml`, where the sync agent finds it, `<name>.yaml`, its HelmRelease, and `<name>-values.yaml`, its settings. An OCI source, such as `observability/metrics-chart.yaml`, names the chart and its version itself; a Helm repository, such as `observability/scanner-chart.yaml`, holds many charts, so the HelmRelease names the chart and its pinned version.
 
-The stage first checks that the real stack holds as many HelmReleases as `prod/` has `<name>-chart.yaml` files, and fails if not, so a chart added without its three files can't skip the scan. An image added to the real stack's files or to a chart later is picked up on its own. The sync agent's own images and the cluster's system images are installed outside the desired state, so they are not scanned here; the image scanner in the cluster covers them (see Image scanner).
+The stage first checks that the observability stack holds as many HelmReleases as `observability/` has `<name>-chart.yaml` files, and fails if not, so a chart added without its three files can't skip the scan. An image added to the real stack's files or to a chart later is picked up on its own. The sync agent's own images and the cluster's system images are installed outside the desired state, so they are not scanned here; the image scanner in the cluster covers them (see Image scanner).
 
 Each image is scanned twice. The first pass shows unknown, low and medium findings, and never stops the run. The second stops the run on high and critical findings, whether or not a fix exists, after every image has been scanned, so one run shows all of them. An image that can't be fetched or scanned stops the run too. The first scan downloads Trivy's list of known problems, so it takes longer.
 
@@ -348,7 +351,7 @@ The script uses the admin login to the real cluster, the `kind-calendar-notes` c
 - **Release set:** the named release set is a `release/*` tag from `0.2` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired, because their web images are gone from the registry. A release set marked rejected is refused, and its reason is shown (see Reject a release set below).
 - **What's live:** the `promoted` package's label names the release set running now. The local `promoted` git tag should name the same one. If it doesn't, a warning says so.
 - **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed.
-- **Push:** checks the release set out in a temporary git worktree in the system's temp folder, and pushes it as the `promoted` package, labelled with the release set and its commit, such as `release/0.2.1@sha1:<commit>`. Uncommitted changes in this folder never get in. `.sourceignore` keeps the package to `base/` and `prod/`.
+- **Push:** checks the release set out in a temporary git worktree in the system's temp folder, and pushes it as the `promoted` package, labelled with the release set and its commit, such as `release/0.2.1@sha1:<commit>`. Uncommitted changes in this folder never get in. `.sourceignore` keeps the package to `base/`, `prod/` and `observability/`.
 - **Record:** only after the push worked, the local `promoted` git tag moves to the release set, so git records what is live. A failed push changes nothing.
 - **Sync:** Flux fetches and applies the package now, and the script waits up to 3 minutes until Flux has applied it and the web app is up.
 
@@ -424,7 +427,7 @@ Each one is then pinned to a release tag, by checking out the tag in the submodu
 After each sync, a health check confirms the web app is up. It has two parts:
 
 - `base/deployment.yaml` has a readiness probe. Every 10 seconds, the cluster asks the web app for its front page. The app counts as up only while it answers. Three missed answers in a row mark it as down.
-- `sync/apply.yaml` has `wait: true`. After each sync, Flux waits up to 2 minutes for the app, the metrics collector and the image scanner to be up, and reports the result as the cluster's status.
+- `sync/apply.yaml` and `sync/observability.yaml` both have `wait: true`. After each sync, Flux waits up to 2 minutes for the web app, and separately for the metrics collector and the image scanner, to be up, and reports each result as its own status. A broken observability stack never makes the web app's item fail.
 
 The check only reports. Nothing restarts or rolls back the app automatically.
 
@@ -438,6 +441,7 @@ flux get kustomizations -A
 Flux runs the check again at each sync, which is every 10 minutes or whenever the promoted package changes. To run it now:
 ```sh
 flux reconcile kustomization calendar-notes-prod --with-source
+flux reconcile kustomization calendar-notes-observability --with-source
 ```
 
 See whether the app is up right now:
@@ -452,16 +456,16 @@ Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-ch
 ## Metrics
 The metrics collector is Prometheus. It gathers numbers over time from the cluster, the sync agent and the web server. It runs in the real stack only, so the test stack stays small and fast.
 
-- `prod/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
-- `prod/metrics.yaml` installs the chart, with the settings in `prod/metrics-values.yaml`. Kustomize turns that file into a ConfigMap whose name carries a hash of the file, and `prod/kustomizeconfig.yaml` writes that name into the HelmRelease, so a settings change reaches the chart at once. The pipeline gives the same file to Helm for the third-party image scan. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
+- `observability/metrics-chart.yaml` tells the sync agent where the official Prometheus Helm chart is, pinned to one exact chart version. The chart version also pins the images it runs.
+- `observability/metrics.yaml` installs the chart, with the settings in `observability/metrics-values.yaml`. Kustomize turns that file into a ConfigMap whose name carries a hash of the file, and `observability/kustomizeconfig.yaml` writes that name into the HelmRelease, so a settings change reaches the chart at once. The pipeline gives the same file to Helm for the third-party image scan. Only the Prometheus server and kube-state-metrics run: the chart's alert, push gateway and node collectors are switched off. The server's memory is capped at 512 MiB, and it keeps 3 days of numbers, at most 1.5 GB, on a 2 GiB disk in the cluster. Rebuilding the cluster loses them.
 - The cluster's basic health is memory use and restarts. Memory use comes from the chart's default scrape jobs, which read it from the cluster. Restart counts come from kube-state-metrics, which turns each pod's state in all namespaces into numbers. Its memory is capped at 64 MiB.
 - The sync agent's numbers are sync results and how long syncs take. Flux's own pods report how long each sync takes, and the chart's default scrape jobs read them. kube-state-metrics turns each Flux item into one `gotk_resource_info` number, with its ready state and revision, following Flux's monitoring guide. It covers three of the item types this repo uses: Kustomization, HelmRelease and OCIRepository. The image scanner's HelmRepository is not covered.
 - The web server's numbers are requests, errors and response times. nginx sends one line per request over syslog to a log reader, [Fluent Bit](https://fluentbit.io), which runs as a second container in the web pod, in the real stack only. `prod/log-reader.yaml` holds its settings, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with its memory capped at 64 MiB. It reads each line with a regex parser and turns it into numbers with its `log_to_metrics` filter. It serves the numbers on port 4040, which the web service does not open. Its line format must match the `reader` format in the web repo's `nginx.conf`. The patch also gives the web pod the `prometheus.io/scrape` and `prometheus.io/port` annotations, so the chart's default `kubernetes-pods` scrape job collects these numbers.
 - It has no address outside the cluster.
 
-It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `prod/` builds, so a mistake in its settings shows up after promotion, not in the test stack.
+It is delivered like the web app: committed on a test branch, recorded in a release set, and promoted. The pipeline only checks that `observability/` builds, so a mistake in its settings shows up after promotion, not in the test stack. It shows in the `calendar-notes-observability` item's status, while the web app's item stays ready, and is fixed with a new change, not a rollback.
 
-To update it, change `ref.tag` in `prod/metrics-chart.yaml` to a newer chart version.
+To update it, change `ref.tag` in `observability/metrics-chart.yaml` to a newer chart version.
 
 ### Check the metrics collector
 See whether the sync agent installed it:
@@ -522,7 +526,7 @@ How long syncs take, in seconds, on average over the last 10 minutes, for each i
 sum by (kind, name) (rate(gotk_reconcile_duration_seconds_sum[10m])) / sum by (kind, name) (rate(gotk_reconcile_duration_seconds_count[10m]))
 ```
 
-After a promotion, the `calendar-notes-prod` Kustomization's `revision` changes to the new package, and its `ready` stays `True`.
+After a promotion, the `calendar-notes-prod` and `calendar-notes-observability` Kustomizations' `revision` changes to the new package, and their `ready` stays `True`.
 
 To see a failed sync, add a throwaway Kustomization that reads a folder missing from the package. The real stack keeps syncing:
 ```sh
@@ -594,17 +598,17 @@ Reference: https://docs.fluentbit.io/manual/data-pipeline/filters/log_to_metrics
 ## Image scanner
 The image scanner is [Trivy Operator](https://aquasecurity.github.io/trivy-operator/). It keeps checking every image running in the cluster for known security problems: the app's, the metrics stack's, its own, the sync agent's and the cluster's system parts. It catches problems found after an image passed the pipeline's scan, without waiting for a new run. Its findings stop nothing: they are read by hand. It runs in the real stack only.
 
-- `prod/scanner-chart.yaml` tells the sync agent where Aqua Security's Helm repository is, and `prod/scanner.yaml` installs the `trivy-operator` chart from it, pinned to one exact chart version, which also pins its images. The chart's own item types, such as VulnerabilityReport, are created with it.
-- `prod/scanner-values.yaml` holds its settings, read the same way as the metrics collector's. Only image scanning is on: its settings, access rules, secrets and compliance checks are switched off to save memory.
+- `observability/scanner-chart.yaml` tells the sync agent where Aqua Security's Helm repository is, and `observability/scanner.yaml` installs the `trivy-operator` chart from it, pinned to one exact chart version, which also pins its images. The chart's own item types, such as VulnerabilityReport, are created with it.
+- `observability/scanner-values.yaml` holds its settings, read the same way as the metrics collector's. Only image scanning is on: its settings, access rules, secrets and compliance checks are switched off to save memory.
 - Each scan job starts on the node from the image it scans and reads its root folder (Trivy's `rootfs` mode), so no image is fetched from a registry. The web image's `localhost:5001` address only works for the node, not from inside a pod. `rootfs` mode reads compiled programs and system packages, as the pipeline's image scan does; `filesystem` mode is for source folders and skips compiled programs, so it would miss every Go library finding. Both need Trivy to run as root in the scan jobs.
 - One scan job runs at a time. A shared Trivy server keeps the list of known problems on a 2 GiB disk in the cluster, so the jobs don't each download it. Each image is scanned again after 24 hours.
 - Memory caps: 256 MiB for the scanner, 500 MB for each scan job and 1 GiB for the shared server.
-- The chart pins Trivy 0.76.1, and `prod/scanner-values.yaml` raises it to 0.76.2, a patch release with updated libraries. When the chart version is raised, check whether the chart's own Trivy is newer, and drop the override if so.
+- The chart pins Trivy 0.76.1, and `observability/scanner-values.yaml` raises it to 0.76.2, a patch release with updated libraries. When the chart version is raised, check whether the chart's own Trivy is newer, and drop the override if so.
 - It reports each image's findings as a VulnerabilityReport, and serves the counts per image as numbers on port 8080. Its pod has the `prometheus.io/scrape` and `prometheus.io/port` annotations, so the collector's default `kubernetes-pods` scrape job gathers them.
 - It shows every finding, including those on the pipeline's allow list and in its VEX file, because those only decide what stops a pipeline run.
 - Some ratings show as UNKNOWN in its reports although Trivy rates them, for example HIGH. Trivy Operator v0.32.0 and newer rebuild each rating from the source Trivy names for it, and when Trivy takes a rating from another vendor it names no source, so the rating is lost (upstream issues https://github.com/aquasecurity/trivy-operator/issues/3022 and https://github.com/aquasecurity/trivy-operator/issues/3147). This hits most Go library and Alpine package findings. The findings themselves, with their IDs and versions, are all there. Read UNKNOWN as "check its rating with the pipeline's scan or `trivy image`" until a fixed release is out.
 
-To update it, change `version` in `prod/scanner.yaml` to a newer chart version.
+To update it, change `version` in `observability/scanner.yaml` to a newer chart version.
 
 ### Check the image scanner
 See whether the sync agent installed it:

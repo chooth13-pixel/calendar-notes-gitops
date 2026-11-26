@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # A mock of kubectl in the script tests. It records the call and passes.
 # Asked for the revision the sync agent last applied, it answers with the package fingerprint that the mock curl gives, so the promotion sees its own package applied.
-# Asked to build the real stack, it prints one HelmRelease, to match the one chart the throwaway repo's prod/ holds.
+# Asked to build the observability stack, it prints one HelmRelease, to match the one chart the throwaway repo's observability/ holds.
 echo "kubectl $*" >> "$FAKE_LOG"
 [[ "$*" == *lastAppliedRevision* ]] && echo "promoted@sha256:package"
-[[ "$*" == "kustomize prod" ]] && echo "kind: HelmRelease"
+[[ "$*" == "kustomize observability" ]] && echo "kind: HelmRelease"
 exit 0

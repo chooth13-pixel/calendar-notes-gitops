@@ -192,7 +192,7 @@ make_worktree() {
   echo "Checked out ${target:0:7} in $worktree_dir."
 }
 
-# push_package: pushes the worktree as the promoted package, labelled with the release set and its commit. .sourceignore in the worktree keeps the package to base/ and prod/.
+# push_package: pushes the worktree as the promoted package, labelled with the release set and its commit. .sourceignore in the worktree keeps the package to base/, prod/ and observability/.
 # Use it as: push_package "<release set>" "<commit>"
 push_package() {
   local name=$1 target=$2

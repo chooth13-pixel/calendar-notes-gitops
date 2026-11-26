@@ -1,5 +1,4 @@
-# Tells the sync agent to make the cluster match the real stack (prod/) in the
-# promoted desired state.
+# Tells the sync agent to make the cluster match the web app of the real stack (prod/) in the promoted desired state. The observability stack has its own item in observability.yaml.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:

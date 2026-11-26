@@ -1,27 +1,12 @@
-# The desired state of the real stack: where it runs, and at which address.
-# The web version comes from base/kustomization.yaml.
+# The desired state of the real stack's web app: where it runs, and at which address.
+# The web version comes from base/kustomization.yaml. The observability stack is in observability/, applied as its own item.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: calendar-notes
 resources:
   - namespace.yaml
   - ../base
-  - metrics-chart.yaml
-  - metrics.yaml
   - log-reader.yaml
-  - scanner-chart.yaml
-  - scanner.yaml
-configMapGenerator:
-  # The Prometheus chart's settings, read by the HelmRelease in metrics.yaml. The name gets a hash of the file, so a change reaches the chart at once.
-  - name: prometheus-values
-    files:
-      - values.yaml=metrics-values.yaml
-  # The image scanner's settings, read by the HelmRelease in scanner.yaml, named the same way.
-  - name: trivy-operator-values
-    files:
-      - values.yaml=scanner-values.yaml
-configurations:
-  - kustomizeconfig.yaml
 patches:
   # The web server's log reader, in the real stack only (see log-reader.yaml).
   - path: log-reader-patch.yaml
