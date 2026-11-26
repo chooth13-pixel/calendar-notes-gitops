@@ -4,11 +4,11 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 
 ## Build-time choices
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
-- Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.0. The pipeline also needs Helm 3.8 or newer, which can fill in charts kept in OCI registries, and [Trivy](https://trivy.dev) for the third-party image scan.
+- Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs Helm 3.8 or newer, which can fill in charts kept in OCI registries, and [Trivy](https://trivy.dev) for the third-party image scan.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37. The local image registry runs as a separate container linked to it. The addresses for the real app and the test stack are set when the cluster is created.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`. Rebuilding the cluster loses its link to the registry, so repeat the link steps below after every rebuild.
 - Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`. Set in `cluster/kind-config.yaml`.
-- Sync agent: Flux 2.10.0.
+- Sync agent: Flux 2.10.1.
 - Pipeline: a plain local script in this repo.
 - Metrics: Prometheus, from the official Helm chart 29.49.0 (Prometheus v3.16.0), in the real stack only.
 - Image scanner: Trivy Operator v0.36.1, from Aqua Security's Helm chart 0.38.1, in the real stack only.
@@ -88,7 +88,7 @@ flux check --pre
 
 Install Flux at the pinned version:
 ```sh
-flux install --version=v2.10.0
+flux install --version=v2.10.1
 ```
 
 Check that it runs:
@@ -97,6 +97,8 @@ flux check
 ```
 
 The last check should end with `✔ all checks passed`.
+
+To upgrade Flux later, replace the flux tool with the new version, then run the install command above again with the new version number. It updates Flux in the cluster in place, and the desired state stays as it is.
 
 Reference: https://fluxcd.io/flux/installation/
 
