@@ -3,7 +3,7 @@
 service:
   type: NodePort
   nodePort: 30082
-# No disk: the data source here, and later the views, come only from the repo's files, so a restart brings them all back. Changes made in the browser are lost on restart. The numbers themselves stay with the metrics collector.
+# No disk: the data sources and the dashboard views come only from the repo's files, so a restart brings them all back. Changes made in the browser are lost on restart. The numbers themselves stay with the metrics collector.
 persistence:
   enabled: false
 # The chart's own test pod only runs with "helm test", which the sync agent never runs, so its image is left out.
@@ -27,19 +27,36 @@ grafana.ini:
   analytics:
     check_for_updates: false
     reporting_enabled: false
-# The metrics collector and the log store, read through their services inside the cluster.
+# The metrics collector and the log store, read through their services inside the cluster. Each has a fixed uid, which the dashboard views use to name their data source.
 datasources:
   datasources.yaml:
     apiVersion: 1
     datasources:
       - name: Prometheus
+        uid: prometheus
         type: prometheus
         url: http://prometheus-server.calendar-notes.svc
         access: proxy
         isDefault: true
         editable: false
       - name: Loki
+        uid: loki
         type: loki
         url: http://loki.calendar-notes.svc:3100
         access: proxy
         editable: false
+# The dashboard views come from the grafana-dashboards ConfigMap (see kustomization.yaml), mounted as a folder that Grafana reads at start-up and checks again every 30 seconds. They can't be changed in the browser, because the repo is their only source.
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: calendar-notes
+        folder: Calendar Notes
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/calendar-notes
+dashboardsConfigMaps:
+  calendar-notes: grafana-dashboards

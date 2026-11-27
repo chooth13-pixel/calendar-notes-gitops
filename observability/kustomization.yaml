@@ -27,6 +27,15 @@ configMapGenerator:
   - name: grafana-values
     files:
       - values.yaml=dashboards-values.yaml
+  # The dashboard views, one JSON file each, which Grafana loads at start-up (see dashboardsConfigMaps in dashboards-values.yaml). The name has no hash, because the settings file names it; a changed view updates this ConfigMap in place, and Grafana picks it up within a minute.
+  - name: grafana-dashboards
+    files:
+      - dashboards/web-server.json
+      - dashboards/sync-agent.json
+      - dashboards/cluster.json
+      - dashboards/image-findings.json
+    options:
+      disableNameSuffixHash: true
   # The log store's settings, read by the HelmRelease in logs.yaml, named the same way.
   - name: loki-values
     files:

@@ -716,7 +716,14 @@ The dashboards are [Grafana](https://grafana.com/oss/grafana/). They show the me
 - `observability/dashboards-chart.yaml` tells the sync agent where the Grafana community's Helm repository is, and `observability/dashboards.yaml` installs the `grafana` chart from it, pinned to one exact chart version, which also pins its image.
 - `observability/dashboards-values.yaml` holds its settings, read the same way as the metrics collector's. The pipeline gives the same file to Helm for the third-party image scan.
 - No login: visitors see the dashboards as viewers (Grafana's Viewer role), who can't change anything. `auth.anonymous.org_role` sets that role.
-- Its data sources are the metrics collector and the log store, read through the `prometheus-server` and `loki` services inside the cluster. It is set in the settings file, not in the browser.
+- Its data sources are the metrics collector and the log store, read through the `prometheus-server` and `loki` services inside the cluster. It is set in the settings file, not in the browser. Each has a fixed uid, `prometheus` and `loki`, which the views use.
+- Four views, in the Calendar Notes folder, each one JSON file in `observability/dashboards/`:
+  - Web server: requests per second by status, the share of errors (`4xx` and `5xx`), response time (typical and slowest 5%), and its recent request events from the log store. The boxes at the top narrow the events by method, path or status, each a regular expression, or by any text in the event.
+  - Sync agent: each item's ready state, last applied revision and sync time, in one row for the web app (`calendar-notes-prod`) and one for the observability stack (`calendar-notes-observability` and the charts it installs).
+  - Cluster: memory use and restarts of each pod, and why each container last stopped, for the namespaces picked at the top.
+  - Image findings: the image scanner's findings for each running image, counted by severity.
+- Kustomize turns the view files into the `grafana-dashboards` ConfigMap, and `dashboardsConfigMaps` in the settings mounts it as a folder that Grafana reads at start-up and checks again every 30 seconds. Its name has no hash, because the settings file names it, so a changed view updates it in place. The views can't be changed in the browser.
+- To add a view, add its JSON file to `observability/dashboards/` and to the `grafana-dashboards` list in `observability/kustomization.yaml`. Give it a fixed `uid`, and name its data source by uid. A view can be built in the browser as the admin, then saved with Export, Export as JSON, but the copy in the browser is lost on restart.
 - No disk: everything Grafana shows comes from the repo's files, so a restart brings it all back. Changes made in the browser are lost on restart. Grafana keeps no numbers itself; they stay with the collector.
 - Grafana's bundled data source plugins that aren't used here (PostgreSQL, Pyroscope, Jaeger, MSSQL, MySQL, OpenTSDB and Tempo) are never loaded (`disable_plugins`). Their known findings are "not affected" statements in `vex.openvex.json`. To use one, remove it from `disable_plugins` and remove its statements, so the pipeline's scan checks it again.
 - It doesn't check for updates or send usage reports, because the stack works offline.
@@ -742,5 +749,11 @@ kubectl -n calendar-notes get secret grafana -o jsonpath='{.data.admin-password}
 Sign in as `admin` with it, go to Connections, Data sources, open `Prometheus`, and select Test. A success message means the dashboards can read the collector's numbers.
 
 Still signed in, go to Connections, Add new connection, and search for MySQL or Tempo. None of the seven disabled plugins should be offered.
+
+Go to Dashboards, then the Calendar Notes folder. It holds the four views: Web server, Sync agent, Cluster and Image findings. To see that they come back by themselves, restart Grafana, wait until its pod is ready, and open them again:
+```sh
+kubectl -n calendar-notes rollout restart deployment grafana
+kubectl -n calendar-notes rollout status deployment grafana
+```
 
 Reference: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/grafana/#anonymous-authentication
