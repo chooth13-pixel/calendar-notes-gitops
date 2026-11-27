@@ -19,16 +19,15 @@ data:
         parser nginx-syslog
         tag    nginx
 
-    # Reads the event's named fields. The old free-text line is still read too, so a release set that holds an older web version still gets its numbers.
+    # Reads the event's named fields from its JSON.
     [FILTER]
         name         parser
         match        nginx
         key_name     message
         parser       nginx-event
-        parser       nginx-reader
         reserve_data off
 
-    # A line that neither parser can read has no status, so it is dropped instead of being counted.
+    # A line that is not a valid event has no status, so it is dropped instead of being counted.
     [FILTER]
         name  grep
         match nginx
@@ -75,7 +74,7 @@ data:
         host  0.0.0.0
         port  4040
 
-  # nginx-event must match the "event" log_format in the web repo's nginx.conf: a JSON object with the fields method, path, status, bytes and request_time. nginx-reader reads the old free-text "reader" line, which older web versions send. A request line with no path, such as a malformed request, is still counted.
+  # nginx-event must match the "event" log_format in the web repo's nginx.conf: a JSON object with the fields method, path, status, bytes and request_time.
   parsers.conf: |
     [PARSER]
         name   nginx-syslog
@@ -85,9 +84,3 @@ data:
     [PARSER]
         name   nginx-event
         format json
-
-    [PARSER]
-        name   nginx-reader
-        format regex
-        regex  ^\[(?<time_local>[^\]]+)\] "(?<method>[^" ]+)(?: (?<path>[^" ]+)[^"]*)?" (?<status>\d{3}) (?<bytes>\d+) (?<request_time>[\d.]+)$
-        types  bytes:integer request_time:float
