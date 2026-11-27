@@ -30,7 +30,7 @@ config:
         Keep_Log On
         Labels Off
         Annotations Off
-  # Each line goes to the log store, labelled with its namespace, pod and container.
+  # Each line goes to the log store, labelled with its namespace, pod and container. Drop_Single_Key raw sends the line exactly as written: "On" would wrap it in quotes as a JSON string, so Loki could not read the fields of JSON lines.
   outputs: |
     [OUTPUT]
         Name loki
@@ -39,5 +39,5 @@ config:
         Port 3100
         Labels job=fluent-bit, namespace=$kubernetes['namespace_name'], pod=$kubernetes['pod_name'], container=$kubernetes['container_name']
         Remove_Keys kubernetes, stream, _p, time
-        Drop_Single_Key On
+        Drop_Single_Key raw
         Line_Format json

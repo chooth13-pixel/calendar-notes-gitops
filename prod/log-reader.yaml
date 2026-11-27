@@ -1,4 +1,4 @@
-# The log reader's settings: Fluent Bit listens for the web server's request lines over syslog, and serves request, error and response time numbers on port 4040. The web service does not open that port, so the numbers stay inside the cluster.
+# The log reader's settings: Fluent Bit listens for the web server's request events over syslog, and serves request, error and response time numbers on port 4040. The web service does not open that port, so the numbers stay inside the cluster.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,14 +10,29 @@ data:
         log_level    warn
         parsers_file /etc/log-reader/parsers.conf
 
-    # nginx sends one line per request to this address, from the same pod.
+    # nginx sends one event per request to this address, from the same pod. The syslog header is removed here, leaving the event itself in "message".
     [INPUT]
         name   syslog
         mode   udp
         listen 127.0.0.1
         port   5531
-        parser nginx-reader
+        parser nginx-syslog
         tag    nginx
+
+    # Reads the event's named fields. The old free-text line is still read too, so a release set that holds an older web version still gets its numbers.
+    [FILTER]
+        name         parser
+        match        nginx
+        key_name     message
+        parser       nginx-event
+        parser       nginx-reader
+        reserve_data off
+
+    # A line that neither parser can read has no status, so it is dropped instead of being counted.
+    [FILTER]
+        name  grep
+        match nginx
+        regex status ^\d{3}$
 
     # Requests, counted by method and status code. Errors are the 4xx and 5xx counts.
     [FILTER]
@@ -60,10 +75,19 @@ data:
         host  0.0.0.0
         port  4040
 
-  # The format must match the "reader" log_format in the web repo's nginx.conf, after nginx's syslog header, or the lines are dropped. A request line with no path, such as a malformed request, is still counted.
+  # nginx-event must match the "event" log_format in the web repo's nginx.conf: a JSON object with the fields method, path, status, bytes and request_time. nginx-reader reads the old free-text "reader" line, which older web versions send. A request line with no path, such as a malformed request, is still counted.
   parsers.conf: |
+    [PARSER]
+        name   nginx-syslog
+        format regex
+        regex  ^<\d+>\w{3} +\d+ [\d:]+ \S+ nginx: (?<message>.*)$
+
+    [PARSER]
+        name   nginx-event
+        format json
+
     [PARSER]
         name   nginx-reader
         format regex
-        regex  ^<\d+>\w{3} +\d+ [\d:]+ \S+ nginx: \[(?<time_local>[^\]]+)\] "(?<method>[^" ]+)(?: (?<path>[^" ]+)[^"]*)?" (?<status>\d{3}) (?<bytes>\d+) (?<request_time>[\d.]+)$
+        regex  ^\[(?<time_local>[^\]]+)\] "(?<method>[^" ]+)(?: (?<path>[^" ]+)[^"]*)?" (?<status>\d{3}) (?<bytes>\d+) (?<request_time>[\d.]+)$
         types  bytes:integer request_time:float
