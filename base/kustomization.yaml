@@ -8,4 +8,4 @@ images:
   # The one exact web version every stack runs. Never use "latest" here.
   # The web pipeline changes this line when it offers a new version.
   - name: localhost:5001/calendar-notes-web
-    newTag: 0.2.7
+    newTag: 0.2.8
