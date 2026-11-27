@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "urn:calendar-notes-gitops:vex:third-party-images",
   "author": "calendar-notes-gitops maintainers",
-  "timestamp": "2026-11-27T00:00:00Z",
-  "version": 2,
+  "timestamp": "2026-11-27T12:00:00Z",
+  "version": 3,
   "statements": [
     {
       "vulnerability": {
@@ -340,9 +340,6 @@
               "@id": "pkg:golang/golang.org/x/net@v0.61.0"
             },
             {
-              "@id": "pkg:golang/golang.org/x/net@v0.60.0"
-            },
-            {
               "@id": "pkg:golang/golang.org/x/net@v0.58.0"
             }
           ]
@@ -350,7 +347,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "x/net/html crash from crafted HTML, in Grafana's bundled data source plugins (grafana-postgresql-datasource, grafana-pyroscope-datasource, jaeger, loki, mssql, mysql, opentsdb, tempo). dashboards-values.yaml disables all eight, so they never load; enabling one means removing its statements here."
+      "impact_statement": "x/net/html crash from crafted HTML, in Grafana's bundled data source plugins that are not used here (grafana-postgresql-datasource, grafana-pyroscope-datasource, jaeger, mssql, mysql, opentsdb, tempo). dashboards-values.yaml disables all seven, so they never load; enabling one means removing its statements here. The loki plugin is used, so its finding is on the allow list instead."
     },
     {
       "vulnerability": {

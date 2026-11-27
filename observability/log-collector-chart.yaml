@@ -1,0 +1,8 @@
+# Where the sync agent finds the log collector's chart: Fluent Bit's own Helm repository. The chart and its pinned version are named in log-collector.yaml.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: fluent
+spec:
+  interval: 1h
+  url: https://fluent.github.io/helm-charts

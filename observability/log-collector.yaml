@@ -1,0 +1,20 @@
+# The log collector: Fluent Bit, one per node, installed by the sync agent from the chart in log-collector.yaml, pinned to one exact chart version. It reads what every container in the cluster writes and sends it to the log store. It runs in the real stack only.
+# To update, change the version to a newer chart version, check the image tag in log-collector-values.yaml, and promote it like any other change.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: fluent-bit
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: fluent-bit
+      version: 0.58.3
+      sourceRef:
+        kind: HelmRepository
+        name: fluent
+  # The chart's settings live in log-collector-values.yaml, which kustomization.yaml turns into the fluent-bit-values ConfigMap. Its name gets a hash of the file, so a settings change reaches the chart at once.
+  valuesFrom:
+    - kind: ConfigMap
+      name: fluent-bit-values
+      valuesKey: values.yaml

@@ -1,7 +1,7 @@
 # The allow list of the third-party image scan: high or critical findings whose risky code does run here, reviewed and accepted for now because no fixed image exists yet. Trivy skips each one until its end date, after which it stops the run again.
 # Findings whose risky code never runs here are not listed here: they are "not affected" statements in vex.openvex.json, which have no end date and stop matching when the package version changes.
 # Each entry names the finding's ID, why it is accepted, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image (paths); for a system package, it is the package and its exact version (purls). The same ID elsewhere still stops the run.
-# Reviewed on 2026-11-25 and 2026-11-26.
+# Reviewed on 2026-11-25, 2026-11-26 and 2026-11-27.
 vulnerabilities:
   - id: CVE-2026-78669
     statement: HTTP/2 SETTINGS frame overload. Only something inside the cluster can reach kube-state-metrics' numbers page. Fixed in x/net 0.60.0 and Go 1.26.9, not yet in a released image.
@@ -18,3 +18,8 @@ vulnerabilities:
     paths:
       - usr/local/bin/trivy-operator
     expired_at: 2026-12-25
+  - id: CVE-2026-78661
+    statement: x/net/html crash from crafted HTML, in Grafana's bundled Loki plugin, which runs because Loki is a data source. It only talks to the log store inside the cluster, which sends no HTML. Fixed in x/net 0.62.0, not yet in a Grafana release.
+    paths:
+      - usr/share/grafana/data/plugins-bundled/loki/gpx_grafana-loki-datasource_linux_amd64
+    expired_at: 2026-12-27

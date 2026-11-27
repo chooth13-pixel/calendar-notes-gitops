@@ -13,6 +13,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 - Metrics: Prometheus, from the official Helm chart 29.49.0 (Prometheus v3.16.0), in the real stack only.
 - Image scanner: Trivy Operator v0.36.1, from Aqua Security's Helm chart 0.38.1, in the real stack only.
 - Dashboards: Grafana 13.3.2, from the Grafana community's Helm chart 14.6.1, in the real stack only.
+- Logs: Loki 3.7.10, from the Grafana community's Helm chart 21.6.0, collected by Fluent Bit 5.2.1 from Fluent Bit's Helm chart 0.58.3, in the real stack only.
 
 ## GitOps
 How the cluster is set up, what it should run, and how a change gets there: the desired state, the pipeline, promotion and the health check.
@@ -466,7 +467,7 @@ kubectl -n calendar-notes get pods
 Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-checks
 
 ## Observability
-What runs beside the web app to watch it, in the real stack only: the metrics collector, the image scanner and the dashboards. They live in `observability/`, which the sync agent applies as its own item.
+What runs beside the web app to watch it, in the real stack only: the metrics collector, the log store with its collector, the image scanner and the dashboards. They live in `observability/`, which the sync agent applies as its own item.
 
 ### Metrics
 The metrics collector is Prometheus. It gathers numbers over time from the cluster, the sync agent and the web server. It runs in the real stack only, so the test stack stays small and fast.
@@ -610,6 +611,44 @@ Within a minute, `nginx_http_requests_total{status="404"}` goes up by one.
 
 Reference: https://docs.fluentbit.io/manual/data-pipeline/filters/log_to_metrics
 
+### Logs
+The log store is [Loki](https://grafana.com/oss/loki/), and the log collector is [Fluent Bit](https://fluentbit.io). One collector runs on each node, reads what every container in the cluster writes, and sends it to the log store: the web server, the observability stack, the sync agent and the cluster's own parts. The pipelines' output is not sent there; it stays with each run. They run in the real stack only.
+
+- `observability/logs-chart.yaml` tells the sync agent where the Grafana community's Helm repository is, and `observability/logs.yaml` installs the `loki` chart from it, pinned to one exact chart version, which also pins its image. `observability/logs-values.yaml` holds its settings, read the same way as the metrics collector's.
+- Loki runs as one process (monolithic mode), with its data on a 2 GiB disk in the cluster. Rebuilding the cluster loses the entries.
+- Log rotation: entries older than 3 days are removed, the same window as the collector's numbers. Loki has no size limit of its own, so the 2 GiB disk is the cap; at this setup's log volume, 3 days stay well under it. If the disk ever fills, Loki stops taking new entries until old ones are removed.
+- Its memory is capped at 1 GiB, with Go's own limit (`GOMEMLIMIT`) a little under it.
+- Left out to save memory and images: the gateway, the caches, the canary, the chart's test pod and the rules sidecar. Grafana talks to Loki directly.
+- `observability/log-collector-chart.yaml` tells the sync agent where Fluent Bit's Helm repository is, and `observability/log-collector.yaml` installs the `fluent-bit` chart from it. `observability/log-collector-values.yaml` holds its settings. It uses the same Fluent Bit image as the web server's log reader, so both share one version and one set of reviewed scan findings. Its memory is capped at 128 MiB.
+- Each entry is labelled with where it came from: `namespace`, `pod` and `container`. The line itself keeps the format its program wrote, such as JSON from the sync agent or `key=value` pairs from Grafana and Prometheus; Loki reads either when searching.
+- Grafana's Loki plugin is switched on, so its known finding is on the pipeline's allow list (`.trivyignore.yaml`), not a "not affected" statement.
+
+To update the log store, change `version` in `observability/logs.yaml`. To update the collector, change `version` in `observability/log-collector.yaml` and the image `tag` in `observability/log-collector-values.yaml`, keeping it the same as `prod/log-reader-patch.yaml`.
+
+#### Check the logs
+See whether the sync agent installed them:
+```sh
+flux get helmreleases -n calendar-notes
+```
+
+`True` under `READY` for `loki` and `fluent-bit` means both are installed and running.
+
+Searching is for the admin: viewers see logs on dashboard views. Sign in as `admin` (see Check the dashboards), go to Explore, and pick `Loki` as the data source. Then search, for example:
+
+```
+{namespace="calendar-notes", container="web"}
+```
+
+shows the web server's lines, and
+
+```
+{namespace="flux-system"}
+```
+
+shows only the sync agent's. Each line shows its `namespace`, `pod` and `container` labels.
+
+Reference: https://grafana.com/docs/loki/latest/operations/storage/retention/
+
 ### Image scanner
 The image scanner is [Trivy Operator](https://aquasecurity.github.io/trivy-operator/). It keeps checking every image running in the cluster for known security problems: the app's, the metrics stack's, its own, the sync agent's and the cluster's system parts. It catches problems found after an image passed the pipeline's scan, without waiting for a new run. Its findings stop nothing: they are read by hand. It runs in the real stack only.
 
@@ -653,9 +692,9 @@ The dashboards are [Grafana](https://grafana.com/oss/grafana/). They show the me
 - `observability/dashboards-chart.yaml` tells the sync agent where the Grafana community's Helm repository is, and `observability/dashboards.yaml` installs the `grafana` chart from it, pinned to one exact chart version, which also pins its image.
 - `observability/dashboards-values.yaml` holds its settings, read the same way as the metrics collector's. The pipeline gives the same file to Helm for the third-party image scan.
 - No login: visitors see the dashboards as viewers (Grafana's Viewer role), who can't change anything. `auth.anonymous.org_role` sets that role.
-- The collector is its one data source, read through the `prometheus-server` service inside the cluster. It is set in the settings file, not in the browser.
+- Its data sources are the metrics collector and the log store, read through the `prometheus-server` and `loki` services inside the cluster. It is set in the settings file, not in the browser.
 - No disk: everything Grafana shows comes from the repo's files, so a restart brings it all back. Changes made in the browser are lost on restart. Grafana keeps no numbers itself; they stay with the collector.
-- Grafana's bundled data source plugins that aren't used here (PostgreSQL, Pyroscope, Jaeger, Loki, MSSQL, MySQL, OpenTSDB and Tempo) are never loaded (`disable_plugins`). Their known findings are "not affected" statements in `vex.openvex.json`. To use one, remove it from `disable_plugins` and remove its statements, so the pipeline's scan checks it again.
+- Grafana's bundled data source plugins that aren't used here (PostgreSQL, Pyroscope, Jaeger, MSSQL, MySQL, OpenTSDB and Tempo) are never loaded (`disable_plugins`). Their known findings are "not affected" statements in `vex.openvex.json`. To use one, remove it from `disable_plugins` and remove its statements, so the pipeline's scan checks it again.
 - It doesn't check for updates or send usage reports, because the stack works offline.
 - Its memory is capped at 512 MiB, Grafana's own minimum. With less, it starts too slowly to pass its liveness check, and the cluster keeps restarting it.
 
@@ -678,6 +717,6 @@ kubectl -n calendar-notes get secret grafana -o jsonpath='{.data.admin-password}
 
 Sign in as `admin` with it, go to Connections, Data sources, open `Prometheus`, and select Test. A success message means the dashboards can read the collector's numbers.
 
-Still signed in, go to Connections, Add new connection, and search for MySQL, Loki or Tempo. None of the eight disabled plugins should be offered.
+Still signed in, go to Connections, Add new connection, and search for MySQL or Tempo. None of the seven disabled plugins should be offered.
 
 Reference: https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/grafana/#anonymous-authentication

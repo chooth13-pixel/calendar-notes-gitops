@@ -20,14 +20,14 @@ grafana.ini:
   auth.anonymous:
     enabled: true
     org_role: Viewer
-  # Grafana's bundled data source plugins that aren't used here are never loaded, so their code never runs. Their known security findings are "not affected" statements in vex.openvex.json; enabling a plugin here means removing its statements there, so the pipeline's scan checks it again.
+  # Grafana's bundled data source plugins that aren't used here are never loaded (Loki is used, so it isn't listed), so their code never runs. Their known security findings are "not affected" statements in vex.openvex.json; enabling a plugin here means removing its statements there, so the pipeline's scan checks it again.
   plugins:
-    disable_plugins: grafana-postgresql-datasource,grafana-pyroscope-datasource,jaeger,loki,mssql,mysql,opentsdb,tempo
+    disable_plugins: grafana-postgresql-datasource,grafana-pyroscope-datasource,jaeger,mssql,mysql,opentsdb,tempo
   # The stack works offline, so Grafana doesn't call home for updates or usage reports.
   analytics:
     check_for_updates: false
     reporting_enabled: false
-# The metrics collector, as the one data source, read through its service inside the cluster.
+# The metrics collector and the log store, read through their services inside the cluster.
 datasources:
   datasources.yaml:
     apiVersion: 1
@@ -37,4 +37,9 @@ datasources:
         url: http://prometheus-server.calendar-notes.svc
         access: proxy
         isDefault: true
+        editable: false
+      - name: Loki
+        type: loki
+        url: http://loki.calendar-notes.svc:3100
+        access: proxy
         editable: false
