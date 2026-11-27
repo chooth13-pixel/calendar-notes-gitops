@@ -184,7 +184,7 @@ The desired state says what should run in the cluster. It is written with Kustom
 - `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
-The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`. Stacks build on `base/`, never on each other.
+The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`, with its registry fingerprint beside it (`digest:`), so every stack runs exactly the build that passed, even on a node that holds an older image under the same version. Only `pin-web.sh` writes these two lines (see Pinning a web version). Stacks build on `base/`, never on each other.
 
 #### Check the desired state
 Print the full desired state, the web app and the observability stack:
@@ -231,6 +231,22 @@ The key file only covers the script's own steps. The command itself runs with yo
 > KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
 > ```
 
+### Pinning a web version
+`pin-web.sh` writes a new web version into this repo as a test version. The `calendar-notes-web` pipeline calls it after it pushes an image, with the version, its registry fingerprint and an image line, so only this repo writes its own desired state. It can also be run by hand, from any folder:
+```sh
+KUSTOMIZE=<tools-dir>/kustomize ./pin-web.sh <version> <fingerprint> "<image line>"
+```
+
+- It needs git and the standalone [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/) v5 or later, because `kubectl kustomize` can't edit. `KUSTOMIZE` names a copy that is not on the PATH; a run started by the web pipeline takes it from this copy's own git config when it is not set, so set it once with `git config pipeline.kustomize <tools-dir>/kustomize`.
+- It refuses when this folder has no `main`, has uncommitted changes, or already has the `test/web-<version>` branch, and when the fingerprint is not `sha256:` with 64 hex characters.
+- It makes `test/web-<version>` from `main`, sets the image with `kustomize edit set image localhost:5001/calendar-notes-web:<version>@<fingerprint>`, which writes `newTag:` and `digest:`, and commits `Pin web version <version>` with the image line, which image cleanup reads. The commit starts the pipeline (see Starting on a test branch).
+- If a step fails before the commit, the folder goes back to the branch it was on and the test branch is deleted.
+
+Ask the registry for a version's fingerprint:
+```sh
+curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' 'http://localhost:5001/v2/calendar-notes-web/manifests/<version>' | grep -i docker-content-digest
+```
+
 ### Pipeline
 `pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the `calendar-notes-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
@@ -247,7 +263,7 @@ Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has six stages:
 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
-- **Desired-state check:** the real stack's web app (`prod/`), its observability stack (`observability/`) and the test stack (`test/`) all build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
+- **Desired-state check:** the web version is pinned with its full registry fingerprint (a `digest: sha256:<64 hex characters>` line in `base/kustomization.yaml`), or the run stops; then the real stack's web app (`prod/`), its observability stack (`observability/`) and the test stack (`test/`) all build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
 - **Third-party image scan:** every image the real stack names, other than the web image, is scanned with Trivy for known security problems, including the images inside the Prometheus chart. See Third-party image scan below. It needs Helm, Trivy and the internet.
 - **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `calendar-notes-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
 - **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
@@ -415,7 +431,7 @@ Reject a release set after a rollback, when its web version was at fault. A reje
 git tag -a rejected/<version> -m "<reason>" 'release/<version>^{}'
 ```
 
-Then set the web version on `main` back by hand to a good one, through a config change on a test branch, so later changes aren't tested with the faulty one. Until then, every run tests with the faulty web version.
+Then set the web version on `main` back by hand to a good one, through a config change on a test branch, so later changes aren't tested with the faulty one. `pin-web.sh` does this, with the good version and its fingerprint as named in that version's own release set (see Pinning a web version). Until then, every run tests with the faulty web version.
 
 To list the rejected release sets with their reasons:
 ```sh

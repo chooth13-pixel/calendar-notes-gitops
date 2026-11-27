@@ -80,3 +80,19 @@ setup() {
   run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web/manifests/sha256:feed" "$FAKE_LOG"
   assert_success
 }
+
+@test "given a test branch pinning web 0.2.1 without its fingerprint, when the pipeline runs, then it fails at the fingerprint check and records no release set" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "Image: sha256:feed"
+  set_unpinned_fingerprint
+  stub_e2e_result 0
+
+  # Act
+  run "$GITOPS/pipeline.sh"
+
+  # Assert
+  assert_output --partial 'at "Check the web pin has its fingerprint"'
+  run git -C "$GITOPS" tag --list release/0.2.5
+  assert_output ""
+}

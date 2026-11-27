@@ -6,7 +6,7 @@ bats_require_minimum_version 1.5.0
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
 
-# use_fakes: puts the mock tools in script-tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, npm and npx. Each call is written to a log file. The change ends with the test.
+# use_fakes: puts the mock tools in script-tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, npm, npx and kustomize. Each call is written to a log file. The change ends with the test.
 use_fakes() {
   export PATH="$BATS_TEST_DIRNAME/fakes:$PATH"
   export FAKE_LOG="$BATS_TEST_TMPDIR/calls.log"
@@ -30,15 +30,15 @@ make_web_repo() {
   git -C "$dir" tag v0.2.1
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the three scripts, VERSION at 0.2, and small base/, prod/, observability/ and test/ folders pinning web version 0.1.0, on main with one commit. observability/ also gets a copy of the Prometheus chart's three files (source, HelmRelease and settings), which the image scan reads.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the four scripts, VERSION at 0.2, and small base/, prod/, observability/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. observability/ also gets a copy of the Prometheus chart's three files (source, HelmRelease and settings), which the image scan reads.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/.."
   git init --quiet --initial-branch=main "$dir"
-  cp "$source/pipeline.sh" "$source/promote.sh" "$source/test-stack.sh" "$dir/"
+  cp "$source/pipeline.sh" "$source/promote.sh" "$source/test-stack.sh" "$source/pin-web.sh" "$dir/"
   echo "0.2" > "$dir/VERSION"
   mkdir "$dir/base" "$dir/prod" "$dir/observability" "$dir/test"
-  printf 'images:\n  - name: localhost:5001/calendar-notes-web\n    newTag: 0.1.0\n' > "$dir/base/kustomization.yaml"
+  printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
   printf 'resources: []\n' > "$dir/observability/kustomization.yaml"
   cp "$source/observability/metrics-chart.yaml" "$source/observability/metrics.yaml" "$source/observability/metrics-values.yaml" "$dir/observability/"
@@ -54,6 +54,9 @@ set_up_repos() {
   make_web_repo "$WEB_REPO"
   make_gitops_repo "$GITOPS"
 }
+
+# A full registry fingerprint, as pin-web.sh and the pipeline's fingerprint check expect.
+readonly pinned_fingerprint="sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 
 ## Values a test depends on, set in its Arrange section
 
@@ -85,4 +88,10 @@ set_test_branch() {
 stub_e2e_result() {
   local code=$1
   export FAKE_E2E_RESULT="$code"
+}
+
+# set_unpinned_fingerprint: rewrites the image entry without its "digest:" line in the throwaway gitops repo's base/kustomization.yaml on the current branch, and commits it, so the web version is pinned without its fingerprint.
+set_unpinned_fingerprint() {
+  printf 'images:\n- name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' > "$GITOPS/base/kustomization.yaml"
+  git -C "$GITOPS" commit --quiet --all --message "Drop the fingerprint"
 }

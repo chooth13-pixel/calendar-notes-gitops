@@ -4,7 +4,7 @@
 #
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>),
 #                        everything is committed, and main has not moved past it.
-#   Desired-state check: the real stack's web app (prod/), its observability stack (observability/) and the test stack (test/) all build.
+#   Desired-state check: the web version is pinned with its registry fingerprint, and the real stack's web app (prod/), its observability stack (observability/) and the test stack (test/) all build.
 #                        base/ is built as part of both. It needs no cluster.
 #   Third-party image scan: every image the real stack names, other than the web image, is scanned for known security problems,
 #                        including the images inside every chart, which Helm fills in from its observability/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. Lower findings are only shown.
@@ -149,6 +149,13 @@ check_up_to_date() {
 }
 
 ## Desired state
+
+# check_pinned_fingerprint: fails unless base/kustomization.yaml pins the web image with its registry fingerprint, a "digest: sha256:<64 hex characters>" line, which kustomize may write as the image entry's first line, after "- ", so every stack runs exactly the build that passed. A version alone can name another build on a node that holds an older image under the same version.
+check_pinned_fingerprint() {
+  grep -Eq '^[[:space:]]*(-[[:space:]]+)?digest:[[:space:]]*sha256:[0-9a-f]{64}[[:space:]]*$' base/kustomization.yaml && return 0
+  echo "base/kustomization.yaml pins the web version without its registry fingerprint. Pin web versions with pin-web.sh, which writes both."
+  return 1
+}
 
 # build_stack: builds one stack's desired state, and fails when it does not build.
 # The built files are not needed, so they are hidden. Errors still show, because they go to stderr.
@@ -513,6 +520,7 @@ branch_check() {
 # Use it as: run_stage "<name>" desired_state_check
 desired_state_check() {
   local stage_name=$1
+  step "$stage_name" "Check the web pin has its fingerprint" check_pinned_fingerprint
   step "$stage_name" "Build the real stack" build_stack prod
   step "$stage_name" "Build the observability stack" build_stack observability
   step "$stage_name" "Build the test stack" build_stack test

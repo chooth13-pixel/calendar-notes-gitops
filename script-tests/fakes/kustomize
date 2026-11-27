@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A mock of kustomize in the script tests. It records the call.
+# "edit set image <name>:<version>@<fingerprint>" rewrites the kustomization.yaml of the folder it runs in with that one image entry, in the real command's layout: keys in alphabetical order, so the entry starts with "- digest:".
+echo "kustomize $*" >> "$FAKE_LOG"
+[ "$1 $2 $3" = "edit set image" ] || exit 0
+image=${4%@*} fingerprint=${4#*@}
+printf 'images:\n- digest: %s\n  name: %s\n  newTag: %s\n' "$fingerprint" "${image%:*}" "${image##*:}" > kustomization.yaml
