@@ -256,6 +256,22 @@ Runs go one at a time. A run takes a lock folder in the system's temp folder as 
 
 A passing run ends with `Pipeline passed`. A run that failed or was stopped ends with `Pipeline failed or was stopped`, printed after image cleanup, so image cleanup's own `PASSED: Image cleanup` line just above it is only that stage's result.
 
+#### Script tests
+`./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
+
+- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
+
+The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
+
+#### Bats submodules installation
+The submodules were added once, with these commands from the repo root. A fresh clone doesn't need them: `git clone --recurse-submodules` or `git submodule update --init` fetches them.
+```sh
+git submodule add https://github.com/bats-core/bats-core.git script-tests/bats
+git submodule add https://github.com/bats-core/bats-support.git script-tests/test_helper/bats-support
+git submodule add https://github.com/bats-core/bats-assert.git script-tests/test_helper/bats-assert
+```
+Each one is then pinned to a release tag, by checking out the tag in the submodule and committing the change.
+
 #### Third-party image scan
 The web image is scanned in its own pipeline, so this stage scans the other images a release set can bring into the real stack. It lists them from two places:
 
@@ -418,22 +434,6 @@ It removes only the version this run tested, and only when its tests failed. Eve
 Two versions can share one image: Docker's build cache gives a web commit that leaves the built web image unchanged the same image as an earlier version, and removing an image removes every version on it. So the `calendar-notes-web` pipeline asks the registry before each push, and records in each test version's "Pin web version <version>" commit whether its image is new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `Image:` line of that commit. A version whose commit says `Image already in the registry`, or that has no `Image:` line, keeps its image. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
 
 Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-gitops` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
-
-### Script tests
-`./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
-
-- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
-
-The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
-
-#### Bats submodules installation
-The submodules were added once, with these commands from the repo root. A fresh clone doesn't need them: `git clone --recurse-submodules` or `git submodule update --init` fetches them.
-```sh
-git submodule add https://github.com/bats-core/bats-core.git script-tests/bats
-git submodule add https://github.com/bats-core/bats-support.git script-tests/test_helper/bats-support
-git submodule add https://github.com/bats-core/bats-assert.git script-tests/test_helper/bats-assert
-```
-Each one is then pinned to a release tag, by checking out the tag in the submodule and committing the change.
 
 ### Health check
 After each sync, a health check confirms the web app is up. It has two parts:
