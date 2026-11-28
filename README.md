@@ -2,6 +2,20 @@
 
 How the web app runs. It holds the cluster's desired state (GitOps).
 
+## Contents
+- [Build-time choices](#build-time-choices)
+- [GitOps](#gitops)
+  - [Setup](#setup)
+  - [Desired state](#desired-state)
+  - [Pinning a web version](#pinning-a-web-version)
+  - [Pipeline](#pipeline)
+  - [Health check](#health-check)
+- [Observability](#observability)
+  - [Metrics](#metrics)
+  - [Logs](#logs)
+  - [Image scanner](#image-scanner)
+  - [Dashboards](#dashboards)
+
 ## Build-time choices
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
 - Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs Helm 3.8 or newer, which can fill in charts kept in OCI registries, and [Trivy](https://trivy.dev) for the third-party image scan.
@@ -273,6 +287,8 @@ Runs go one at a time. A run takes a lock folder in the system's temp folder as 
 
 A passing run ends with `Pipeline passed`. A run that failed or was stopped ends with `Pipeline failed or was stopped`, printed after image cleanup, so image cleanup's own `PASSED: Image cleanup` line just above it is only that stage's result.
 
+A run's output shows only in the terminal that started it, and is not kept once that terminal is closed. The `calendar-notes-web` pipeline works the same way; see that repo's README.
+
 #### Script tests
 `./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
@@ -483,7 +499,7 @@ kubectl -n calendar-notes get pods
 Reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#health-checks
 
 ## Observability
-What runs beside the web app to watch it, in the real stack only: the metrics collector, the log store with its collector, the image scanner and the dashboards. They live in `observability/`, which the sync agent applies as its own item.
+What runs beside the web app to watch it, in the real stack only: the metrics collector, the log store with its collector, the image scanner and the dashboards. They live in `observability/`, which the sync agent applies as its own item. The web app itself runs in the browser and sends nothing out, so what happens after the page loads shows only in the browser's own developer tools.
 
 ### Metrics
 The metrics collector is Prometheus. It gathers numbers over time from the cluster, the sync agent and the web server. It runs in the real stack only, so the test stack stays small and fast.
