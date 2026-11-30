@@ -7,7 +7,7 @@ metadata:
 spec:
   interval: 10m
   sourceRef:
-    kind: OCIRepository
+    kind: GitRepository
     name: calendar-notes-gitops
   path: ./prod
   # Remove from the cluster whatever is removed from the desired state.

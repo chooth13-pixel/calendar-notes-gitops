@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A mock of curl in the script tests, which plays the test stack's address and the image registry. It records the call and passes.
-# A call that asks for the answer code ("%{http_code}") gets 200 (OK). A call that asks for the headers ("-sfI") gets the promoted package's fingerprint. A request for the promoted package's manifest gets nothing, as when no package was pushed yet.
+# A call that asks for the answer code ("%{http_code}") gets 200 (OK). A call that asks for the headers ("-sfI") gets a fingerprint.
 echo "curl $*" >> "$FAKE_LOG"
 [[ "$*" == *"%{http_code}"* ]] && printf '200' && exit 0
 [[ " $* " == *" -sfI "* ]] && printf 'Docker-Content-Digest: sha256:package\r\n'

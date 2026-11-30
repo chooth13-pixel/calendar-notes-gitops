@@ -9,7 +9,7 @@ spec:
   # On a new cluster the namespace comes from the web app's item, so a first try may fail. This retries soon after.
   retryInterval: 1m
   sourceRef:
-    kind: OCIRepository
+    kind: GitRepository
     name: calendar-notes-gitops
   path: ./observability
   # Remove from the cluster whatever is removed from the desired state.

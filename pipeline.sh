@@ -498,7 +498,7 @@ remove_image() {
 }
 
 # collect_garbage: frees the disk space of a removed image, inside the registry's container.
-# It removes only the layers that no image points to, so every image that stays, and the promoted package, are kept.
+# It removes only the layers that no image points to, so every image that stays is kept.
 collect_garbage() {
   [ -s "$removal_file" ] || { echo "Nothing was removed, so there is no disk space to free."; return 0; }
   "$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml > /dev/null || return 1

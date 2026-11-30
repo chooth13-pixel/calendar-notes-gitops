@@ -130,7 +130,21 @@ To upgrade Flux later, replace the flux tool with the new version, then run the 
 Reference: https://fluxcd.io/flux/installation/
 
 #### 6. Point the sync agent at the desired state
-Flux reads the promoted desired state as a package in the local registry, named `calendar-notes-gitops:promoted`. The files in `sync/` tell Flux where the package is and what to apply from it: the web app (`sync/apply.yaml`) and the observability stack (`sync/observability.yaml`), as two items, each with its own status.
+Flux follows the signed `promoted` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. The files in `sync/` tell Flux where the tag is and what to apply from it: the web app (`sync/apply.yaml`) and the observability stack (`sync/observability.yaml`), as two items, each with its own status.
+
+`promote.sh` signs the tag, so it needs `gpg.format ssh` and `user.signingkey` set in this repo. Flux refuses a `promoted` tag that is unsigned or signed by a key it does not trust, and keeps running what it last applied.
+
+Create a read-only deploy key, so Flux can read this repo:
+```sh
+flux create secret git calendar-notes-gitops-deploy-key --namespace=flux-system --url=ssh://git@github.com/<owner>/calendar-notes-gitops --ssh-key-algorithm=ed25519
+```
+
+It prints a public key. On GitHub, add it under Settings, then Deploy keys, with write access off.
+
+Tell Flux which signing key to trust. Use the public half of the key that signs tags (see `git config user.signingkey`):
+```sh
+kubectl -n flux-system create secret generic calendar-notes-gitops-signers --from-file=release-signer.sshpub=<signing-key>.pub
+```
 
 Tell Flux to follow it:
 ```sh
@@ -147,11 +161,11 @@ Check that Flux has applied it:
 flux get all -A
 ```
 
-The `ocirepository` line and both `kustomization` lines, `calendar-notes-prod` and `calendar-notes-observability`, should show `True` under `READY`. The web app then answers at `localhost:8080`.
+The `gitrepository` line and both `kustomization` lines, `calendar-notes-prod` and `calendar-notes-observability`, should show `True` under `READY`. The web app then answers at `localhost:8080`.
 
-Flux runs inside the cluster, so `sync/source.yaml` uses the registry's in-cluster address, `calendar-notes-registry:5000`. `.sourceignore` keeps the package to `base/`, `prod/` and `observability/`.
+`.sourceignore` keeps what Flux fetches to `base/`, `prod/` and `observability/`.
 
-Reference: https://fluxcd.io/flux/cheatsheets/oci-artifacts/
+Reference: https://fluxcd.io/flux/components/source/gitrepositories/
 
 #### 7. Give the pipelines their access
 The pipelines get their own login, which can only create and wipe the test stack in the `calendar-notes-test` namespace. It can't change the real stack or create namespaces. `cluster/pipeline-access.yaml` sets up the namespace, the login, what it may do, and its long-lived token. The namespace stays; only the stack inside it is created and wiped.
@@ -290,9 +304,9 @@ A passing run ends with `Pipeline passed`. A run that failed or was stopped ends
 A run's output shows only in the terminal that started it, and is not kept once that terminal is closed. The `calendar-notes-web` pipeline works the same way; see that repo's README.
 
 #### Script tests
-`./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker or registry. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
+`./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests check that the `promoted` package is pushed labelled with the release set, and that the `promoted` tag moves to it; and that a rejected release set is refused, with nothing pushed.
+- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
 
 The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -410,15 +424,14 @@ To go back to an earlier release set, see Rollback below.
 The script uses the admin login to the real cluster, the `kind-calendar-notes` context. Its steps, in order:
 
 - **Release set:** the named release set is a `release/*` tag from `0.2` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired, because their web images are gone from the registry. A release set marked rejected is refused, and its reason is shown (see Reject a release set below).
-- **What's live:** the `promoted` package's label names the release set running now. The local `promoted` git tag should name the same one. If it doesn't, a warning says so.
+- **What's live:** the commit the real stack last applied, read from the cluster and named by its release set. The local `promoted` git tag should be on the same commit. If it isn't, a warning says so.
 - **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed.
-- **Push:** checks the release set out in a temporary git worktree in the system's temp folder, and pushes it as the `promoted` package, labelled with the release set and its commit, such as `release/0.2.1@sha1:<commit>`. Uncommitted changes in this folder never get in. `.sourceignore` keeps the package to `base/`, `prod/` and `observability/`.
-- **Record:** only after the push worked, the local `promoted` git tag moves to the release set, so git records what is live. A failed push changes nothing.
-- **Sync:** Flux fetches and applies the package now, and the script waits up to 3 minutes until Flux has applied it and the web app is up.
+- **Sign and push:** needs a signing key (`gpg.format ssh` and `user.signingkey` set in this repo). The local `promoted` git tag moves to the release set as a signed tag, and only that tag is pushed to GitHub, which also uploads its commit if GitHub does not have it. The `release/*` and `rejected/*` tags stay local. Uncommitted changes in this folder never get in. `.sourceignore` keeps what Flux fetches to `base/`, `prod/` and `observability/`. If the push fails, the local tag has already moved, and the script says to push it by hand with `git push -f origin refs/tags/promoted`.
+- **Sync:** Flux fetches the `promoted` tag and applies its commit now, and the script waits up to 3 minutes until Flux has applied it and the web app is up.
 
-The temporary worktree is removed whenever the script ends: pass, fail or Ctrl-C. A passing promotion ends with `Promotion passed`.
+A passing promotion ends with `Promotion passed`.
 
-Only `promote.sh` should push the `promoted` package. A package pushed another way leaves the `promoted` git tag out of step with what runs, until the next promotion.
+Only `promote.sh` should move `promoted`. A `promoted` tag pushed another way must still be signed with a trusted key, or Flux refuses it and keeps running what it last applied.
 
 To see what is live:
 ```sh
@@ -460,7 +473,7 @@ git tag -d rejected/<version>
 ```
 
 #### Image cleanup
-Image cleanup only touches the `calendar-notes-web` images. The `calendar-notes-gitops:promoted` package and anything else in the registry are never removed. Every version a release set names is always kept, because a rollback may pick any release set.
+Image cleanup only touches the `calendar-notes-web` images. Anything else in the registry is never removed. Every version a release set names is always kept, because a rollback may pick any release set.
 
 It removes only the version this run tested, and only when its tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
 
@@ -483,7 +496,7 @@ flux get kustomizations -A
 
 `True` under `READY` means the last sync was applied and the web app is up. `False` means the check failed, and the `MESSAGE` column says why.
 
-Flux runs the check again at each sync, which is every 10 minutes or whenever the promoted package changes. To run it now:
+Flux runs the check again at each sync, which is every 10 minutes or whenever the promoted tag moves. To run it now:
 ```sh
 flux reconcile kustomization calendar-notes-prod --with-source
 flux reconcile kustomization calendar-notes-observability --with-source
@@ -574,9 +587,9 @@ How long syncs take, in seconds, on average over the last 10 minutes, for each i
 sum by (kind, name) (rate(gotk_reconcile_duration_seconds_sum[10m])) / sum by (kind, name) (rate(gotk_reconcile_duration_seconds_count[10m]))
 ```
 
-After a promotion, the `calendar-notes-prod` and `calendar-notes-observability` Kustomizations' `revision` changes to the new package, and their `ready` stays `True`.
+After a promotion, the `calendar-notes-prod` and `calendar-notes-observability` Kustomizations' `revision` changes to the new commit, and their `ready` stays `True`.
 
-To see a failed sync, add a throwaway Kustomization that reads a folder missing from the package. The real stack keeps syncing:
+To see a failed sync, add a throwaway Kustomization that reads a folder missing from the promoted desired state. The real stack keeps syncing:
 ```sh
 kubectl -n flux-system apply -f - <<'EOF'
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -588,7 +601,7 @@ spec:
   prune: false
   path: ./missing
   sourceRef:
-    kind: OCIRepository
+    kind: GitRepository
     name: calendar-notes-gitops
 EOF
 ```

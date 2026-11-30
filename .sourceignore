@@ -1,4 +1,4 @@
-# Keep the desired state package small: only base/, prod/ and observability/ go in.
+# Keep what the sync agent fetches small: only base/, prod/ and observability/ count.
 /*
 !/base
 !/prod

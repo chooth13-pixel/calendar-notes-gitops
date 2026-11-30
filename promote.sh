@@ -2,15 +2,14 @@
 #
 # Promotes a release set: it becomes the desired state that the sync agent follows, and so what runs in the real stack. Steps run in order, and a failing step stops the promotion.
 #
-#   Release set:  the release set named as the argument, such as release/0.2.1, from 0.2 on. Sets from before 0.2 are retired, and a set marked rejected by a rejected/<version> tag is refused.
-#                 Run it from main, so the newest copy of this script, with all its checks, promotes any release set. The folder never moves.
-#   What's live:  the promoted package's label names the release set running now. The local "promoted" git tag should name the same one.
-#   Confirm:      shows the release set running now and the one to promote, with their versions, and asks y/N.
-#   Push:         checks the release set out in a temporary git worktree, and pushes it as the promoted package. Uncommitted changes never get in.
-#   Record:       only after the push worked, moves the local "promoted" git tag to the release set, so git records what is live.
-#   Sync:         tells the sync agent to fetch and apply now, and waits until it has applied this package and the app is up.
+#   Release set:   the release set named as the argument, such as release/0.2.1, from 0.2 on. Sets from before 0.2 are retired, and a set marked rejected by a rejected/<version> tag is refused.
+#                  Run it from main, so the newest copy of this script, with all its checks, promotes any release set. The folder never moves.
+#   What's live:   the commit the real stack last applied, named by its release set. The local "promoted" git tag should be on the same commit.
+#   Confirm:       shows the release set running now and the one to promote, with their versions, and asks y/N.
+#   Sign and push: moves the local "promoted" git tag to the release set as a signed tag, and pushes only that tag to GitHub, where the sync agent follows it.
+#   Sync:          tells the sync agent to fetch and apply now, and waits until it has applied this commit and the app is up.
 #
-# It needs git, curl and flux, and kubectl with an admin login to the real cluster. It starts no pipeline run.
+# It needs git with a signing key, flux, and kubectl with an admin login to the real cluster. It starts no pipeline run.
 # Its script conventions are in SCRIPTS.md.
 
 #########################
@@ -30,22 +29,17 @@ readonly kubectl="${KUBECTL:-kubectl}"
 # The real cluster's admin login, as kind names it.
 readonly context="kind-calendar-notes"
 
-# The local image registry, and the promoted package in it, which the sync agent follows (see sync/source.yaml).
-readonly registry="localhost:5001"
-readonly package="calendar-notes-gitops"
-readonly package_tag="promoted"
+# The GitHub remote that the sync agent reads the promoted tag from (see sync/source.yaml).
+readonly remote="origin"
 
 # The sync agent's source and apply objects in the cluster (see sync/).
 readonly flux_source="calendar-notes-gitops"
 readonly flux_apply="calendar-notes-prod"
 
-# How long to wait for the sync agent to apply the package and see the app up. Its own health check waits up to 2 minutes.
+# How long to wait for the sync agent to apply the commit and see the app up. Its own health check waits up to 2 minutes.
 readonly wait_time="3m"
 
-# The temporary worktree the package is pushed from, in the system's temp folder, outside the repos.
-readonly worktree_dir="${TMPDIR:-/tmp}/calendar-notes-promote"
-
-# The local git tag that records what is live.
+# The signed git tag that records what is live, and that the sync agent follows.
 readonly live_tag="promoted"
 
 # The release set to promote, named as the argument.
@@ -123,44 +117,42 @@ set_versions() {
 
 ## What's live
 
-# check_registry: fails when the local registry does not answer, so a missing package is never mistaken for an unreachable registry.
-check_registry() {
-  curl -sf "http://$registry/v2/" > /dev/null && { echo "The local registry answers."; return 0; }
-  echo "The local registry at $registry does not answer. Start it, then promote again."
-  return 1
+# applied_commit: prints the commit the sync agent last applied to the real stack, or nothing when it has applied nothing yet.
+# The cluster names it as promoted@sha1:<commit>, and "${revision##*sha1:}" keeps the part after "sha1:".
+applied_commit() {
+  local revision
+  revision=$("$kubectl" --context "$context" -n flux-system get kustomization "$flux_apply" -o jsonpath='{.status.lastAppliedRevision}')
+  [[ "$revision" == *sha1:* ]] && echo "${revision##*sha1:}"
 }
 
-# live_label: prints the promoted package's label, such as release/0.2.1@sha1:<commit>, or nothing when there is no package yet.
-# It reads the package's description straight from the registry, so it needs only curl.
-live_label() {
-  curl -sf -H 'Accept: application/vnd.oci.image.manifest.v1+json' "http://$registry/v2/$package/manifests/$package_tag" \
-    | grep -o '"org.opencontainers.image.revision": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/'
+# release_on: prints the newest release set tag on a commit, or nothing when it has none.
+# Use it as: release_on "<commit>"
+release_on() {
+  local target=$1
+  git tag --points-at "$target" --list 'release/*' --sort=-version:refname | head -n 1
 }
 
-# label_commit: prints the commit a label names: the part after "sha1:", or the whole label when it has none, such as an older label of a short commit.
-# Use it as: label_commit "<label>"
-label_commit() {
-  local label=$1
-  echo "${label##*sha1:}"
-}
-
-# check_live_tag: warns when the local "promoted" tag is not on the commit the live package names. It only warns, because the package is what the sync agent follows.
-# Use it as: check_live_tag "<label>"
+# check_live_tag: warns when the local "promoted" tag is not on the commit the sync agent applied. It only warns, because what the sync agent applied is what runs.
+# Use it as: check_live_tag "<commit>"
 check_live_tag() {
-  local label=$1 tagged
+  local applied=$1 tagged
   tagged=$(git rev-parse --verify --quiet "refs/tags/$live_tag^{commit}")
-  [[ -n "$tagged" && "$tagged" == "$(label_commit "$label")"* ]] && return 0
-  echo "WARNING: the local \"$live_tag\" tag (${tagged:-missing}) does not match the live package. This promotion moves the tag, which puts them back in step."
+  [[ -n "$tagged" && "$tagged" == "$applied" ]] && return 0
+  echo "WARNING: the local \"$live_tag\" tag (${tagged:-missing}) does not match what the sync agent applied. This promotion moves the tag, which puts them back in step."
 }
 
 # show_live: prints the release set running now with its versions, and checks the local tag against it.
-# "${label%%@*}" remove the @sha1:xxx suffix from the input
 show_live() {
-  local label
-  label=$(live_label)
-  [ -n "$label" ] || { echo "No promoted package yet. Nothing is live."; return 0; }
-  echo "Live now: $label ($(set_versions "${label%%@*}"))."
-  check_live_tag "$label"
+  local applied name
+  applied=$(applied_commit)
+  [ -n "$applied" ] || { echo "Nothing applied yet."; return 0; }
+  name=$(release_on "$applied")
+  if [ -n "$name" ]; then
+    echo "Live now: $name ($(set_versions "$name"))."
+  else
+    echo "Live now: commit ${applied:0:7}, no release set (versions not recorded)."
+  fi
+  check_live_tag "$applied"
 }
 
 ## Confirm
@@ -175,65 +167,50 @@ confirm() {
   echo "Not promoted. Nothing changed."; exit 0
 }
 
-## Push
+## Sign and push
 
-# remove_worktree: removes the temporary worktree, if any. It runs whenever the promotion ends: pass, fail or Ctrl-C.
-remove_worktree() {
-  git worktree remove --force "$worktree_dir" > /dev/null 2>&1
-  git worktree prune
+# check_signing_key: fails unless git has a signing key set, which the promoted tag is signed with.
+check_signing_key() {
+  git config --get user.signingkey > /dev/null && { echo "A signing key is set."; return 0; }
+  echo "No signing key is set. Set user.signingkey (and gpg.format ssh) in this repo, then promote again."
+  return 1
 }
 
-# make_worktree: checks the commit out in a fresh temporary worktree. A worktree left by a stopped promotion is removed first.
-# Use it as: make_worktree "<commit>"
-make_worktree() {
-  local target=$1
-  remove_worktree
-  git worktree add --quiet --detach "$worktree_dir" "$target" || return 1
-  echo "Checked out ${target:0:7} in $worktree_dir."
-}
-
-# push_package: pushes the worktree as the promoted package, labelled with the release set and its commit. .sourceignore in the worktree keeps the package to base/, prod/ and observability/.
-# Use it as: push_package "<release set>" "<commit>"
-push_package() {
+# sign_tag: moves the local "promoted" tag to the commit, as a signed tag. "-f" moves it in one step, so there is never a moment with no tag. "-s" signs it with the repo's git signing settings, whatever tag.gpgSign says.
+# Use it as: sign_tag "<release set>" "<commit>"
+sign_tag() {
   local name=$1 target=$2
-  "$flux" push artifact "oci://$registry/$package:$package_tag" --path="$worktree_dir" --source="$package" --revision="$name@sha1:$target"
+  git tag -s -f "$live_tag" "$target" -m "Promote $name" > /dev/null || { echo "The signed \"$live_tag\" tag could not be made. Check the signing key, then promote again."; return 1; }
+  echo "The signed \"$live_tag\" tag is on $name."
 }
 
-## Record
-
-# move_live_tag: moves the local "promoted" tag to the commit. "-f" moves it in one step, so there is never a moment with no tag.
-# Use it as: move_live_tag "<release set>" "<commit>"
-move_live_tag() {
-  local name=$1 target=$2
-  git tag -f "$live_tag" "$target" > /dev/null || { echo "The package was pushed, but the \"$live_tag\" tag did not move. Run git tag -f $live_tag $name by hand."; return 1; }
-  echo "The \"$live_tag\" tag is on $name."
+# push_tag: pushes only the "promoted" tag to GitHub, forced because it moves. Pushing the tag also uploads its commit if GitHub does not have it. The release/* and rejected/* tags stay local.
+# Use it as: push_tag "<release set>"
+push_tag() {
+  local name=$1
+  git push -f "$remote" "refs/tags/$live_tag" || { echo "The local \"$live_tag\" tag moved, but the push failed. Run git push -f $remote refs/tags/$live_tag by hand."; return 1; }
+  echo "The \"$live_tag\" tag on $remote is on $name."
 }
 
 ## Sync
 
-# package_digest: prints the promoted package's fingerprint in the registry, which the sync agent names in what it applied.
-package_digest() {
-  curl -sfI -H 'Accept: application/vnd.oci.image.manifest.v1+json' "http://$registry/v2/$package/manifests/$package_tag" \
-    | tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }'
-}
-
-# fetch_now: tells the sync agent to fetch the promoted package now, instead of at its next check.
+# fetch_now: tells the sync agent to fetch the promoted tag now, instead of at its next check.
 fetch_now() {
-  "$flux" --context "$context" reconcile source oci "$flux_source"
+  "$flux" --context "$context" reconcile source git "$flux_source"
 }
 
-# apply_now: tells the sync agent to apply the package now, and waits until it has and the app is up, or the wait time runs out.
+# apply_now: tells the sync agent to apply the commit now, and waits until it has and the app is up, or the wait time runs out.
 apply_now() {
   "$flux" --context "$context" reconcile kustomization "$flux_apply" --timeout="$wait_time"
 }
 
-# check_applied: fails unless what the sync agent applied last is the package just pushed.
-# Use it as: check_applied "<release set>"
+# check_applied: fails unless what the sync agent applied last is the commit just promoted.
+# Use it as: check_applied "<release set>" "<commit>"
 check_applied() {
-  local name=$1 applied
-  applied=$("$kubectl" --context "$context" -n flux-system get kustomization "$flux_apply" -o jsonpath='{.status.lastAppliedRevision}')
-  [[ "$applied" == *"$(package_digest)" ]] && { echo "$name is live."; return 0; }
-  echo "The sync agent last applied $applied, not the package just pushed."; return 1
+  local name=$1 target=$2 applied
+  applied=$(applied_commit)
+  [[ "$applied" == "$target" ]] && { echo "$name is live."; return 0; }
+  echo "The sync agent last applied ${applied:-nothing}, not $name."; return 1
 }
 
 ## Stages
@@ -249,8 +226,7 @@ release_set_check() {
 # Use it as: run_stage "<name>" whats_live
 whats_live() {
   local stage_name=$1
-  step "$stage_name" "Reach the registry" check_registry
-  step "$stage_name" "Read the promoted package" show_live
+  step "$stage_name" "Read what the cluster applied" show_live
 }
 
 # Use it as: run_stage "<name>" confirm_stage
@@ -259,39 +235,30 @@ confirm_stage() {
   step "$stage_name" "Ask to promote" confirm "$release"
 }
 
-# Use it as: run_stage "<name>" push_stage
-push_stage() {
+# Use it as: run_stage "<name>" sign_and_push_stage
+sign_and_push_stage() {
   local stage_name=$1
-  step "$stage_name" "Check out the release set" make_worktree "$release_commit"
-  step "$stage_name" "Push the promoted package" push_package "$release" "$release_commit"
-}
-
-# Use it as: run_stage "<name>" record_stage
-record_stage() {
-  local stage_name=$1
-  step "$stage_name" "Move the promoted tag" move_live_tag "$release" "$release_commit"
+  step "$stage_name" "Check the signing key" check_signing_key
+  step "$stage_name" "Sign the promoted tag" sign_tag "$release" "$release_commit"
+  step "$stage_name" "Push the promoted tag" push_tag "$release"
 }
 
 # Use it as: run_stage "<name>" sync_stage
 sync_stage() {
   local stage_name=$1
-  step "$stage_name" "Fetch the package" fetch_now
+  step "$stage_name" "Fetch the promoted tag" fetch_now
   step "$stage_name" "Apply it and wait for the app" apply_now
-  step "$stage_name" "Check this package was applied" check_applied "$release"
+  step "$stage_name" "Check this release set was applied" check_applied "$release" "$release_commit"
 }
 
 #######################
 ### Promotion execution
 #######################
 
-# "trap ... EXIT" removes the temporary worktree whenever the promotion ends: pass, fail or Ctrl-C.
-trap remove_worktree EXIT
-
 run_stage "Release set" release_set_check
 run_stage "What's live" whats_live
 run_stage "Confirm" confirm_stage
-run_stage "Push" push_stage
-run_stage "Record" record_stage
+run_stage "Sign and push" sign_and_push_stage
 run_stage "Sync" sync_stage
 
 printf '\n%s\n' "Promotion passed: $release is live."

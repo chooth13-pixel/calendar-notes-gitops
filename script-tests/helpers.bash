@@ -45,7 +45,7 @@ make_gitops_repo() {
   git -C "$dir" add --all && git -C "$dir" commit --quiet --message "Start"
 }
 
-# set_up_repos: makes both throwaway repos side by side, gives the scripts the settings they need, and keeps their temporary files, such as the run lock, inside this test.
+# set_up_repos: makes both throwaway repos side by side, gives the gitops repo a bare origin and a signing key (see set_up_origin_and_signing), gives the scripts the settings they need, and keeps their temporary files, such as the run lock, inside this test.
 set_up_repos() {
   isolate_git
   export GITOPS="$BATS_TEST_TMPDIR/gitops" WEB_REPO="$BATS_TEST_TMPDIR/web"
@@ -53,6 +53,16 @@ set_up_repos() {
   touch "$PIPELINE_KUBECONFIG" && mkdir "$TMPDIR"
   make_web_repo "$WEB_REPO"
   make_gitops_repo "$GITOPS"
+  set_up_origin_and_signing
+}
+
+# set_up_origin_and_signing: gives the throwaway gitops repo a bare repo as its "origin", standing in for GitHub, and a throwaway ssh signing key, so promote.sh can sign the promoted tag and push it. The bare repo is $BATS_TEST_TMPDIR/origin.git.
+set_up_origin_and_signing() {
+  git init --quiet --bare "$BATS_TEST_TMPDIR/origin.git"
+  git -C "$GITOPS" remote add origin "$BATS_TEST_TMPDIR/origin.git"
+  ssh-keygen -q -t ed25519 -N '' -f "$BATS_TEST_TMPDIR/signing_key"
+  git -C "$GITOPS" config gpg.format ssh
+  git -C "$GITOPS" config user.signingkey "$BATS_TEST_TMPDIR/signing_key.pub"
 }
 
 # A full registry fingerprint, as pin-web.sh and the pipeline's fingerprint check expect.

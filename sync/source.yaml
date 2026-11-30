@@ -1,16 +1,19 @@
-# Where the sync agent finds the promoted desired state: a package in the
-# local registry. The agent runs inside the cluster, so it uses the registry's
-# in-cluster address, not localhost:5001.
+# Where the sync agent finds the promoted desired state: the commit that the signed "promoted" tag points at on GitHub. Only promotion moves the tag. Flux refuses a "promoted" tag that is unsigned or signed by a key that is not in the signers secret, and keeps running what it last applied. Mode Tag checks only the tag, because the repo's commits are unsigned.
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
+kind: GitRepository
 metadata:
   name: calendar-notes-gitops
   namespace: flux-system
 spec:
   interval: 1m
-  url: oci://calendar-notes-registry:5000/calendar-notes-gitops
+  url: ssh://git@github.com/chooth13-pixel/calendar-notes-gitops
   ref:
-    # The one tag the sync agent follows. Only promotion moves it.
     tag: promoted
-  # The local registry speaks plain HTTP.
-  insecure: true
+  # A read-only deploy key.
+  secretRef:
+    name: calendar-notes-gitops-deploy-key
+  verify:
+    mode: Tag
+    # Holds the trusted signing key, under a key ending .sshpub.
+    secretRef:
+      name: calendar-notes-gitops-signers
