@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with a throwaway web repo next to it and mock tools for kubectl, docker, curl, npm and npx. The real test-stack.sh runs too. They check the happy path of a run on a test branch, and the image cleanup after failed end-to-end tests. The layout follows TESTS.md.
+# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl, helm and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, and the image cleanup after failed end-to-end tests. The layout follows TESTS.md.
 
 load helpers
 
@@ -8,10 +8,15 @@ setup() {
   set_up_repos
 }
 
+# Feature: Release tagging
+
+# GIVEN a test branch pinning web 0.2.1 after release set 0.2.4
+# WHEN the pipeline runs
+# THEN release set 0.2.5 names web 0.2.1
 @test "given a test branch pinning web 0.2.1 after release set 0.2.4, when the pipeline runs, then release set 0.2.5 names web 0.2.1" {
   # Arrange
   set_release_set 0.2.4 0.2.0
-  set_test_branch 0.2.1 "Image: sha256:feed"
+  set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
   stub_e2e_result 0
 
   # Act
@@ -22,10 +27,17 @@ setup() {
   assert_line "calendar-notes-web: 0.2.1"
 }
 
-@test "given a test branch pinning web 0.2.1, when the pipeline runs, then main moves forward to the tested commit" {
+# Feature: Moving main forward
+
+# GIVEN a test branch pinning web 0.2.1
+# WHEN the pipeline runs
+# THEN main moves forward to the tested commit
+# AND the test branch is deleted
+# AND the folder is on main
+@test "given a test branch pinning web 0.2.1, when the pipeline runs, then main moves forward to the tested commit and the test branch is deleted and the folder is on main" {
   # Arrange
   set_release_set 0.2.4 0.2.0
-  set_test_branch 0.2.1 "Image: sha256:feed"
+  set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
   stub_e2e_result 0
   tested=$(git -C "$GITOPS" rev-parse HEAD)
 
@@ -35,42 +47,42 @@ setup() {
   # Assert
   run git -C "$GITOPS" rev-parse main
   assert_output "$tested"
-}
-
-@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the test branch is deleted and the folder is on main" {
-  # Arrange
-  set_release_set 0.2.4 0.2.0
-  set_test_branch 0.2.1 "Image: sha256:feed"
-  stub_e2e_result 0
-
-  # Act
-  run "$GITOPS/pipeline.sh"
-
-  # Assert
   run git -C "$GITOPS" branch --list test/web-0.2.1
   assert_output ""
   run git -C "$GITOPS" branch --show-current
   assert_output "main"
 }
 
-@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the end-to-end tests of web 0.2.1 run in the test stack" {
+# Feature: Integration run
+
+# GIVEN a test branch pinning web 0.2.1
+# WHEN the pipeline runs
+# THEN the web 0.2.1 test image runs against the test stack on the cluster's network
+@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the web 0.2.1 test image runs against the test stack on the cluster's network" {
   # Arrange
   set_release_set 0.2.4 0.2.0
-  set_test_branch 0.2.1 "Image: sha256:feed"
+  set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
   stub_e2e_result 0
 
   # Act
   run "$GITOPS/pipeline.sh"
 
   # Assert
-  run grep --fixed-strings --line-regexp "npm --prefix $TMPDIR/calendar-notes-integration-tests run test:e2e" "$FAKE_LOG"
+  run grep --fixed-strings --line-regexp "docker run --rm --init --ipc=host --network kind -e BASE_URL=http://calendar-notes-control-plane:30081 localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
   assert_success
 }
 
-@test "given web 0.2.1 whose end-to-end tests fail, when the pipeline runs, then image cleanup removes its image from the registry" {
+# Feature: Image cleanup
+
+# GIVEN a new release web 0.2.1
+# WHEN the pipeline runs
+# AND the end-to-end tests fail
+# THEN image cleanup removes its image from the registry
+# AND image cleanup removes its test image from the registry
+@test "given a new release web 0.2.1, when the pipeline runs and the end-to-end tests fail, then image cleanup removes its image from the registry and image cleanup removes its test image from the registry" {
   # Arrange
   set_release_set 0.2.4 0.2.0
-  set_test_branch 0.2.1 "Image: sha256:feed"
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
   stub_e2e_result 1
 
   # Act
@@ -79,20 +91,24 @@ setup() {
   # Assert
   run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web/manifests/sha256:feed" "$FAKE_LOG"
   assert_success
+  run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web-e2e/manifests/sha256:beef" "$FAKE_LOG"
+  assert_success
 }
 
-@test "given a test branch pinning web 0.2.1 without its fingerprint, when the pipeline runs, then it fails at the fingerprint check and records no release set" {
+# GIVEN a new release web 0.2.1
+# WHEN the pipeline runs
+# AND the end-to-end tests pass
+# THEN image cleanup removes no image
+@test "given a new release web 0.2.1, when the pipeline runs and the end-to-end tests pass, then image cleanup removes no image" {
   # Arrange
   set_release_set 0.2.4 0.2.0
-  set_test_branch 0.2.1 "Image: sha256:feed"
-  set_unpinned_fingerprint
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
   stub_e2e_result 0
 
   # Act
   run "$GITOPS/pipeline.sh"
 
   # Assert
-  assert_output --partial 'at "Check the web pin has its fingerprint"'
-  run git -C "$GITOPS" tag --list release/0.2.5
-  assert_output ""
+  run grep --fixed-strings "curl -sf -X DELETE http://localhost:5001/v2/" "$FAKE_LOG"
+  assert_failure
 }

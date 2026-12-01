@@ -3,12 +3,11 @@
 # A change on any other branch, or mid-rebase (no branch), starts nothing.
 case "$(git branch --show-current)" in test/*) ;; *) exit 0 ;; esac
 # git passes its own GIT_* settings to hooks, such as GIT_INDEX_FILE and the author.
-# Clear them, so the pipeline runs as if started by hand, and its git commands in other repos (such as calendar-notes-web) are not pointed at this commit's files.
+# Clear them, so the pipeline runs as if started by hand, and its git commands are not pointed at this commit's files.
 unset $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 # A setting that is not already set comes from this copy's own git config (see README.md, Pipeline). "--type=path" turns a leading ~ into the home folder.
-[ -n "${WEB_REPO:-}" ] || WEB_REPO=$(git config --type=path --get pipeline.webRepo)
 [ -n "${PIPELINE_KUBECONFIG:-}" ] || PIPELINE_KUBECONFIG=$(git config --type=path --get pipeline.kubeconfig)
 [ -n "${KUBECTL:-}" ] || KUBECTL=$(git config --type=path --get pipeline.kubectl)
 [ -n "${HELM:-}" ] || HELM=$(git config --type=path --get pipeline.helm)
-export WEB_REPO PIPELINE_KUBECONFIG KUBECTL HELM
+export PIPELINE_KUBECONFIG KUBECTL HELM
 exec ./pipeline.sh

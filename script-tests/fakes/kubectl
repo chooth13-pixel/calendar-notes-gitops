@@ -2,7 +2,13 @@
 # A mock of kubectl in the script tests. It records the call and passes.
 # Asked for the revision the sync agent last applied, it answers with the commit in FAKE_APPLIED_COMMIT, as promoted@sha1:<commit>. Tests set it so the promotion sees its release set applied, and leave it unset for nothing applied yet.
 # Asked to build the observability stack, it prints one HelmRelease, to match the one chart the throwaway repo's observability/ holds.
+# Asked to build base/, it prints the container image line kustomize would write from the one image entry in base/kustomization.yaml: <name>:<version>, with @<fingerprint> when the entry has a digest.
 echo "kubectl $*" >> "$FAKE_LOG"
 [[ "$*" == *lastAppliedRevision* ]] && echo "promoted@sha1:${FAKE_APPLIED_COMMIT:-}"
 [[ "$*" == "kustomize observability" ]] && echo "kind: HelmRelease"
+if [[ "$*" == "kustomize base" ]]; then
+  field() { sed -nE "s/^[[:space:]-]*$1:[[:space:]]*//p" base/kustomization.yaml | head -n 1; }
+  digest=$(field digest)
+  echo "        image: $(field name):$(field newTag)${digest:+@$digest}"
+fi
 exit 0

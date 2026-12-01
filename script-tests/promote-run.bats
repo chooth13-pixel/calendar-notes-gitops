@@ -8,7 +8,13 @@ setup() {
   set_up_repos
 }
 
-@test "given release set 0.2.5, when it is promoted with y, then the promoted tag on origin is a signed tag on its commit" {
+# Feature: Promotion
+
+# GIVEN release set 0.2.5
+# WHEN it is promoted with y
+# THEN the promoted tag on origin is a signed tag on its commit
+# AND the local promoted tag moves to it
+@test "given release set 0.2.5, when it is promoted with y, then the promoted tag on origin is a signed tag on its commit and the local promoted tag moves to it" {
   # Arrange
   set_release_set 0.2.5 0.2.1
   released=$(git -C "$GITOPS" rev-parse HEAD)
@@ -22,22 +28,13 @@ setup() {
   assert_output "$released"
   run git -C "$BATS_TEST_TMPDIR/origin.git" cat-file -p promoted
   assert_output --partial "BEGIN SSH SIGNATURE"
-}
-
-@test "given release set 0.2.5, when it is promoted with y, then the local promoted tag moves to it" {
-  # Arrange
-  set_release_set 0.2.5 0.2.1
-  released=$(git -C "$GITOPS" rev-parse HEAD)
-  export FAKE_APPLIED_COMMIT="$released"
-
-  # Act
-  run "$GITOPS/promote.sh" release/0.2.5 <<< "y"
-
-  # Assert
   run git -C "$GITOPS" rev-parse "promoted^{commit}"
   assert_output "$released"
 }
 
+# GIVEN release set 0.2.5
+# WHEN it is promoted with y
+# THEN the sync agent fetches the git source
 @test "given release set 0.2.5, when it is promoted with y, then the sync agent fetches the git source" {
   # Arrange
   set_release_set 0.2.5 0.2.1
@@ -51,6 +48,11 @@ setup() {
   assert_success
 }
 
+# Feature: Rejected release sets
+
+# GIVEN release set 0.2.5 marked rejected
+# WHEN it is promoted with y
+# THEN nothing is pushed to origin
 @test "given release set 0.2.5 marked rejected, when it is promoted with y, then nothing is pushed to origin" {
   # Arrange
   set_release_set 0.2.5 0.2.1

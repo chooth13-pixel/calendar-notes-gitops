@@ -5,6 +5,9 @@
 
 cd "$(dirname "$0")" || exit 1
 
+# "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, even when bats catches Ctrl-C and exits on its own, which would otherwise go on to the next test file.
+trap 'exit 130' INT
+
 tests="script-tests"
 bats="$tests/bats/bin/bats"
 helpers=("$tests/test_helper/bats-support/load.bash" "$tests/test_helper/bats-assert/load.bash")

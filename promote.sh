@@ -107,11 +107,11 @@ check_not_rejected() {
   return 1
 }
 
-# set_versions: prints the manifest and web versions a release set names, from its tag's message.
+# set_versions: prints every version a release set names, from its tag's message: this repo's (or the manifest's, in older sets) and each app's, one "calendar-notes-<name>: <version>" line each.
 # Use it as: set_versions "<release set>"
 set_versions() {
   local name=$1 found
-  found=$(git tag --list "$name" --format='%(contents)' | grep -E '^calendar-notes-(manifest|gitops|web): ' | paste -sd ',' - | sed 's/,/, /')
+  found=$(git tag --list "$name" --format='%(contents)' | grep -E '^calendar-notes-[a-z0-9-]+: ' | paste -sd ',' - | sed 's/,/, /g')
   echo "${found:-versions not recorded}"
 }
 
@@ -255,6 +255,8 @@ sync_stage() {
 ### Promotion execution
 #######################
 
+# "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own.
+trap 'exit 130' INT
 run_stage "Release set" release_set_check
 run_stage "What's live" whats_live
 run_stage "Confirm" confirm_stage

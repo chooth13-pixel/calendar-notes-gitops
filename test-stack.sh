@@ -5,7 +5,7 @@
 #   PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
 #
 # 1. Wipes any test stack left over from an earlier run that was killed.
-# 2. Creates the test stack and waits for the web app to be up.
+# 2. Creates the test stack and waits for every app in it to be up.
 # 3. Runs the command.
 # 4. Wipes the test stack, always: pass, fail or Ctrl-C.
 # It ends with the command's own result, so the caller sees whether the command passed.
@@ -48,7 +48,7 @@ check_address() {
 }
 
 # wait_for_address: tries the test address once a second, for up to 30 seconds.
-# The cluster says the web app is up a few seconds before the address reaches it, so a command started straight away would fail.
+# The cluster says the apps are up a few seconds before the address reaches them, so a command started straight away would fail.
 wait_for_address() {
   local try
   for try in $(seq 1 30); do
@@ -59,10 +59,10 @@ wait_for_address() {
   return 1
 }
 
-# create_stack: creates the test stack, waits up to 2 minutes for the web app to be up, then waits for its address to answer.
+# create_stack: creates the test stack, waits up to 2 minutes for every deployment in the test namespace to be up, whichever apps it holds, then waits for its address to answer.
 create_stack() {
   kube apply -k test || return 1
-  kube -n calendar-notes-test rollout status deployment/calendar-notes-web --timeout=2m || return 1
+  kube -n calendar-notes-test wait --for=condition=Available deployment --all --timeout=2m || return 1
   wait_for_address
 }
 
@@ -95,4 +95,6 @@ wipe_stack || exit 3
 # "trap ... EXIT" runs the wipe whenever this script ends, however it ends.
 # The script then ends with the command's own result.
 trap wipe_stack EXIT
+# "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own. The wipe still runs, because the script ends through EXIT.
+trap 'exit 130' INT
 run_in_stack "$@"

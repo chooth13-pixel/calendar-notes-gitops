@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+#
+# Pins a new version of an app as a test version. An app's pipeline calls it after it pushes its images, so only this repo writes its own desired state. It serves every app: the app's name gives its image, test branch and commit. Steps run in order, and a failing step stops the pin.
+#
+#   Ready:   this folder has a main branch, no uncommitted changes, and no test/<app>-<version> branch yet.
+#   Branch:  makes test/<app>-<version> from main, and switches this folder to it.
+#   Pin:     sets the app's image, calendar-notes-<app>, in base/kustomization.yaml to the version and its registry fingerprint, with "kustomize edit set image", so every stack runs exactly that build. Other apps' images stay as they are.
+#   Commit:  commits it as "Pin <app> version <version>", with the image lines in the message, which image cleanup reads. The commit starts this repo's pipeline through its git hooks, and waits for it. The pipeline's result does not change this script's result.
+#   Undo:    when the branch, pin or commit step fails, the folder goes back to the branch it was on, and the test branch is deleted, so nothing is left behind.
+#
+# Use it as: ./pin.sh <app> <version> <fingerprint> "<image lines>"
+# It needs git and kustomize v5 or later. KUSTOMIZE, or pipeline.kustomize in this copy's git config, can name a copy that is not on the PATH.
+# Its script conventions are in SCRIPTS.md.
+
+######################
+### Pin definitions
+######################
+
+# (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
+set -uo pipefail
+
+# Move to the folder this script lives in, so it works from any folder.
+cd "$(dirname "$0")" || exit 1
+
+# The kustomize to use: KUSTOMIZE when set, else pipeline.kustomize from this copy's own git config, as the pipeline's tools come from it (see README.md, Pipeline), else the one on the PATH. "--type=path" turns a leading ~ into the home folder.
+readonly kustomize="${KUSTOMIZE:-$(git config --type=path --get pipeline.kustomize || echo kustomize)}"
+
+# Where every app's image lives, as base/kustomization.yaml names it: the app's name goes after this, such as localhost:5001/calendar-notes-web.
+readonly app_image_prefix="localhost:5001/calendar-notes-"
+
+## Arguments
+
+# check_app: fails unless the app's name is lowercase letters, digits and dashes, starting with a letter, such as web, so the image, branch and commit built from it are valid.
+# Use it as: check_app "<app>"
+check_app() {
+  local app=$1
+  [[ "$app" =~ ^[a-z][a-z0-9-]*$ ]] && return 0
+  echo "\"$app\" is not an app name (lowercase letters, digits and dashes, starting with a letter)."
+  return 1
+}
+
+# check_fingerprint: fails unless the fingerprint is a full registry fingerprint, sha256: and 64 hex characters.
+# Use it as: check_fingerprint "<fingerprint>"
+check_fingerprint() {
+  local fingerprint=$1
+  [[ "$fingerprint" =~ ^sha256:[0-9a-f]{64}$ ]] && return 0
+  echo "\"$fingerprint\" is not a full registry fingerprint (sha256: and 64 hex characters)."
+  return 1
+}
+
+# check_args: fails unless the app, the version, the fingerprint and the image lines are all given.
+# Use it as: check_args "<app>" "<version>" "<fingerprint>" "<image lines>"
+check_args() {
+  local app=$1 version=$2 fingerprint=$3 note=$4
+  [ -n "$version" ] && [ -n "$note" ] && check_app "$app" && check_fingerprint "$fingerprint" && return 0
+  echo "Use it as: ./pin.sh <app> <version> <fingerprint> \"<image lines>\""
+  return 1
+}
+
+## Ready
+
+# has_main: fails when this repo has no main branch.
+has_main() {
+  git rev-parse --verify --quiet refs/heads/main > /dev/null && return 0
+  echo "This repo has no main branch."
+  return 1
+}
+
+# is_clean: fails when this folder has uncommitted changes, because the test version is written in it.
+is_clean() {
+  [ -z "$(git status --porcelain)" ] && return 0
+  echo "This folder has uncommitted changes. Commit or remove them first."
+  return 1
+}
+
+# branch_free: fails when the test branch already exists.
+# Use it as: branch_free "<test branch>"
+branch_free() {
+  local test_branch=$1
+  ! git rev-parse --verify --quiet "refs/heads/$test_branch" > /dev/null && return 0
+  echo "This repo already has a branch named $test_branch."
+  return 1
+}
+
+# ready: succeeds when this folder can take the test branch.
+# Use it as: ready "<test branch>"
+ready() {
+  local test_branch=$1
+  has_main && is_clean && branch_free "$test_branch"
+}
+
+## Pin
+
+# pin_image: sets the app's image to the version and its fingerprint, with Kustomize's own edit command, which writes the "newTag:" and "digest:" lines of that image's entry and leaves the other entries alone. The cluster then runs the image as <name>:<version>@<fingerprint>.
+# "( ... )" runs in a separate copy of the shell, so the "cd" there leaves this script's folder unchanged. The edit command works on the kustomization.yaml of the folder it runs in.
+# Use it as: pin_image "<app>" "<version>" "<fingerprint>"
+pin_image() {
+  local app=$1 version=$2 fingerprint=$3
+  (cd base && "$kustomize" edit set image "$app_image_prefix$app:$version@$fingerprint")
+}
+
+# commit_pin: commits the pin, with the image lines as the message's body. The commit starts this repo's pipeline through its git hooks.
+# "git diff --quiet" succeeds when nothing changed, which means main already pins this version and fingerprint.
+# Use it as: commit_pin "<app>" "<version>" "<image lines>"
+commit_pin() {
+  local app=$1 version=$2 note=$3
+  git diff --quiet && echo "main already pins $app version $version with this fingerprint." && return 1
+  git commit --quiet --all --message "Pin $app version $version" --message "$note"
+}
+
+# write_pin: makes the test branch from main, pins the version on it, and commits it.
+# Use it as: write_pin "<test branch>" "<app>" "<version>" "<fingerprint>" "<image lines>"
+write_pin() {
+  local test_branch=$1 app=$2 version=$3 fingerprint=$4 note=$5
+  git switch --quiet -c "$test_branch" main && pin_image "$app" "$version" "$fingerprint" && commit_pin "$app" "$version" "$note"
+}
+
+# undo_pin: leaves nothing behind after a failed pin: the folder goes back to the branch it was on, and the test branch is deleted. It always fails, because the version was not pinned.
+# "git checkout --force -" goes back to the branch the folder was on before, and throws away the half-written change. It runs only when the folder reached the test branch.
+# Use it as: undo_pin "<test branch>"
+undo_pin() {
+  local test_branch=$1
+  [ "$(git branch --show-current)" != "$test_branch" ] || git checkout --quiet --force -
+  git branch --quiet -D "$test_branch" 2> /dev/null
+  echo "The test version was not pinned, and $test_branch was removed."
+  return 1
+}
+
+# pin_app: pins the app's version on its own test branch, or undoes the attempt when it fails.
+# Use it as: pin_app "<app>" "<version>" "<fingerprint>" "<image lines>"
+pin_app() {
+  local app=$1 version=$2 fingerprint=$3 note=$4 test_branch="test/$1-$2"
+  check_args "$app" "$version" "$fingerprint" "$note" && ready "$test_branch" || return 1
+  write_pin "$test_branch" "$app" "$version" "$fingerprint" "$note" || undo_pin "$test_branch" || return 1
+  echo "Pinned: branch $test_branch, $app version $version at $fingerprint."
+}
+
+#################
+### Pin execution
+#################
+
+# "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own.
+trap 'exit 130' INT
+pin_app "${1:-}" "${2:-}" "${3:-}" "${4:-}"

@@ -7,7 +7,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 - [GitOps](#gitops)
   - [Setup](#setup)
   - [Desired state](#desired-state)
-  - [Pinning a web version](#pinning-a-web-version)
+  - [Pinning an app version](#pinning-an-app-version)
   - [Pipeline](#pipeline)
   - [Health check](#health-check)
 - [Observability](#observability)
@@ -206,13 +206,13 @@ Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 ### Desired state
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
-- `base/`: the shared description of the web app (a Deployment and a Service), and the one exact web version.
+- `base/`: the shared description of the web app (a Deployment and a Service), and the one exact version of each app.
 - `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the web server's log reader (see Metrics).
 - `observability/`: the real stack's observability stack: the metrics collector, the image scanner and the dashboards (see Metrics, Image scanner and Dashboards). It uses the namespace that `prod/` creates, and the sync agent applies it as its own item, so a broken observability stack never makes the web app look failed. The test stack has none.
 - `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
 - `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
 
-The web version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. It is always an exact version, never `latest`, with its registry fingerprint beside it (`digest:`), so every stack runs exactly the build that passed, even on a node that holds an older image under the same version. Only `pin-web.sh` writes these two lines (see Pinning a web version). Stacks build on `base/`, never on each other.
+Each app's version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. An app is any image named `localhost:5001/calendar-notes-<app>`, such as `calendar-notes-web`; everything else about it, such as its test branch, test image and release set line, follows from that name. Each is always an exact version, never `latest`, with its registry fingerprint beside it (`digest:`), so every stack runs exactly the build that passed, even on a node that holds an older image under the same version. Only `pin.sh` writes these two lines (see Pinning an app version). Stacks build on `base/`, never on each other.
 
 #### Check the desired state
 Print the full desired state, the web app and the observability stack:
@@ -246,7 +246,7 @@ PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
 
 It does four things, in order:
 1. Wipes any test stack left over from an earlier run that was stopped.
-2. Creates the test stack from `test/`, and waits up to 2 minutes for the web app to be up. It then waits up to 30 more seconds for `localhost:8081` to answer, because the address starts reaching the app a few seconds after the cluster reports it up.
+2. Creates the test stack from `test/`, and waits up to 2 minutes for every Deployment in the `calendar-notes-test` namespace to be up, whichever apps it holds. It then waits up to 30 more seconds for `localhost:8081` to answer, because the address starts reaching the app a few seconds after the cluster reports it up.
 3. Runs the command.
 4. Wipes the test stack, whether the command passed, failed or was stopped with Ctrl-C. The `calendar-notes-test` namespace stays.
 
@@ -259,31 +259,31 @@ The key file only covers the script's own steps. The command itself runs with yo
 > KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
 > ```
 
-### Pinning a web version
-`pin-web.sh` writes a new web version into this repo as a test version. The `calendar-notes-web` pipeline calls it after it pushes an image, with the version, its registry fingerprint and an image line, so only this repo writes its own desired state. It can also be run by hand, from any folder:
+### Pinning an app version
+`pin.sh` writes a new version of an app into this repo as a test version. It serves every app: an app's pipeline, such as `calendar-notes-web`'s, calls it after it pushes its image and test image, with the app's name, the version, the image's registry fingerprint and the image lines, so only this repo writes its own desired state. It can also be run by hand, from any folder:
 ```sh
-KUSTOMIZE=<tools-dir>/kustomize ./pin-web.sh <version> <fingerprint> "<image line>"
+KUSTOMIZE=<tools-dir>/kustomize ./pin.sh <app> <version> <fingerprint> "<image lines>"
 ```
 
-- It needs git and the standalone [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/) v5 or later, because `kubectl kustomize` can't edit. `KUSTOMIZE` names a copy that is not on the PATH; a run started by the web pipeline takes it from this copy's own git config when it is not set, so set it once with `git config pipeline.kustomize <tools-dir>/kustomize`.
-- It refuses when this folder has no `main`, has uncommitted changes, or already has the `test/web-<version>` branch, and when the fingerprint is not `sha256:` with 64 hex characters.
-- It makes `test/web-<version>` from `main`, sets the image with `kustomize edit set image localhost:5001/calendar-notes-web:<version>@<fingerprint>`, which writes `newTag:` and `digest:`, and commits `Pin web version <version>` with the image line, which image cleanup reads. The commit starts the pipeline (see Starting on a test branch).
+- It needs git and the standalone [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/) v5 or later, because `kubectl kustomize` can't edit. `KUSTOMIZE` names a copy that is not on the PATH; a run started by an app's pipeline takes it from this copy's own git config when it is not set, so set it once with `git config pipeline.kustomize <tools-dir>/kustomize`.
+- It refuses when this folder has no `main`, has uncommitted changes, or already has the `test/<app>-<version>` branch, when the app's name is not lowercase letters, digits and dashes, and when the fingerprint is not `sha256:` with 64 hex characters.
+- It makes `test/<app>-<version>` from `main`, sets the image with `kustomize edit set image localhost:5001/calendar-notes-<app>:<version>@<fingerprint>`, which writes that app's `newTag:` and `digest:` and leaves other apps alone, and commits `Pin <app> version <version>` with the image lines, which image cleanup reads: one for the image and one for the test image, each starting with a label built from the app's name, such as `Web image:` and `Web e2e image:`, followed by either `<fingerprint> (for cleanup purpose)` for a new image or `Existing image reused (no cleanup needed)`. The commit starts the pipeline (see Starting on a test branch).
 - If a step fails before the commit, the folder goes back to the branch it was on and the test branch is deleted.
 
 Ask the registry for a version's fingerprint:
 ```sh
-curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' 'http://localhost:5001/v2/calendar-notes-web/manifests/<version>' | grep -i docker-content-digest
+curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' 'http://localhost:5001/v2/calendar-notes-<app>/manifests/<version>' | grep -i docker-content-digest
 ```
 
 ### Pipeline
-`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the `calendar-notes-web` repo folder in `WEB_REPO` and the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
+`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
-WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
+PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 ```
 
 > **Note: tools not on the PATH.** The pipeline finds kubectl, docker, helm and trivy on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER`, `HELM` and `TRIVY`:
 > ```sh
-> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker HELM=<tools-dir>/helm TRIVY=<tools-dir>/trivy WEB_REPO=<web-repo> PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
+> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker HELM=<tools-dir>/helm TRIVY=<tools-dir>/trivy PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
 > ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
@@ -291,22 +291,22 @@ Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has six stages:
 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
-- **Desired-state check:** the web version is pinned with its full registry fingerprint (a `digest: sha256:<64 hex characters>` line in `base/kustomization.yaml`), or the run stops; then the real stack's web app (`prod/`), its observability stack (`observability/`) and the test stack (`test/`) all build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
-- **Third-party image scan:** every image the real stack names, other than the web image, is scanned with Trivy for known security problems, including the images inside the Prometheus chart. See Third-party image scan below. It needs Helm, Trivy and the internet.
-- **Integration run:** the end-to-end tests of the web version pinned as `newTag` in `base/kustomization.yaml` run in a fresh test stack. The run checks out `calendar-notes-web` at that version's tag (`v<version>`) in a temporary git worktree, so the tests always match the image. It installs their libraries and Playwright's Chromium there, then runs them through `test-stack.sh`, which always wipes the test stack. Each test gets a fresh browser profile, so browser storage starts empty. It needs Node and npm.
-- **Release set:** a release set records this repo's next version with the web version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
-- **Image cleanup:** removes the `calendar-notes-web` image whose tests failed in this run from the local registry, unless a release set names it. Then it frees its disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
+- **Desired-state check:** every app is pinned with its own full registry fingerprint (a `digest: sha256:<64 hex characters>` line in its entry in `base/kustomization.yaml`), or the run stops and names each app without one; then the real stack's web app (`prod/`), its observability stack (`observability/`) and the test stack (`test/`) all build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
+- **Third-party image scan:** every image the real stack names, other than the app images, is scanned with Trivy for known security problems, including the images inside the Prometheus chart. See Third-party image scan below. It needs Helm, Trivy and the internet.
+- **Integration run:** every pinned app's end-to-end tests run, one app at a time, each in a fresh test stack through `test-stack.sh`, which always wipes it. They come from the app's test image, `localhost:5001/calendar-notes-<app>-e2e`, at the same version as the app's `newTag`, so the tests always match the app. Docker starts it on this machine, on the cluster's Docker network (`kind`), and passes it the test stack's address there (`http://calendar-notes-control-plane:30081`), because `localhost` inside a container is the container itself. Each test gets a fresh browser profile, so browser storage starts empty. It needs Docker. The first app whose tests fail stops the run.
+- **Release set:** a release set records this repo's next version with each app's version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
+- **Image cleanup:** removes the image and test image of each app version whose tests failed in this run from the local registry, unless a release set names it. Then it frees their disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
 
-Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock and the temporary checkout are removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
+Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock is removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
 
 A passing run ends with `Pipeline passed`. A run that failed or was stopped ends with `Pipeline failed or was stopped`, printed after image cleanup, so image cleanup's own `PASSED: Image cleanup` line just above it is only that stage's result.
 
 A run's output shows only in the terminal that started it, and is not kept once that terminal is closed. The `calendar-notes-web` pipeline works the same way; see that repo's README.
 
 #### Script tests
-`./script-tests.sh` tests `pipeline.sh` and `promote.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
+`./script-tests.sh` tests `pipeline.sh`, `promote.sh` and `pin.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`script-tests/pipeline-run.bats` and `script-tests/promote-run.bats`) run each whole script in a throwaway gitops repo, with a throwaway web repo next to it. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `npm`, `npx`, `helm` and `trivy`: they record each call and pass. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, and the end-to-end tests run in the test stack; and that image cleanup removes the image of a web version whose end-to-end tests failed. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
+- **Behavioral tests** (`script-tests/pipeline-run.bats`, `script-tests/promote-run.bats` and `script-tests/pin-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize`, `helm` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, and removes nothing when the tests pass. The pin tests check the test branch, the commit and the kustomize call, and that a refused or failed pin leaves nothing behind. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
 
 The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -320,7 +320,7 @@ git submodule add https://github.com/bats-core/bats-assert.git script-tests/test
 Each one is then pinned to a release tag, by checking out the tag in the submodule and committing the change.
 
 #### Third-party image scan
-The web image is scanned in its own pipeline, so this stage scans the other images a release set can bring into the real stack. It lists them from two places:
+Each app's image and test image are scanned in the app's own pipeline, so this stage scans the other images a release set can bring into the real stack. It lists them from two places:
 
 - The real stack's own files in `prod/` and `observability/`, built with Kustomize, such as the log reader in `prod/log-reader-patch.yaml`.
 - Every chart in `observability/`, filled in by Helm with the same settings file the sync agent gives it. Only the parts the settings switch on are listed. Each chart has three files: `<name>-chart.yaml`, where the sync agent finds it, `<name>.yaml`, its HelmRelease, and `<name>-values.yaml`, its settings. An OCI source, such as `observability/metrics-chart.yaml`, names the chart and its version itself; a Helm repository, such as `observability/scanner-chart.yaml`, holds many charts, so the HelmRelease names the chart and its pinned version.
@@ -372,9 +372,8 @@ git config core.hooksPath .githooks
 
 The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
 
-A run started by a hook takes `WEB_REPO`, `PIPELINE_KUBECONFIG`, `KUBECTL` and `HELM` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
+A run started by a hook takes `PIPELINE_KUBECONFIG`, `KUBECTL` and `HELM` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
 ```sh
-git config pipeline.webRepo <web-repo>
 git config pipeline.kubeconfig <key-file>
 ```
 
@@ -389,14 +388,14 @@ A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is 
 #### Test branches
 Every change reaches `main` through a test branch, named `test/<name>`:
 
-- **Test version:** the `calendar-notes-web` pipeline makes a `test/web-<version>` branch for each new web version, in this repo's folder, and its commit starts a run. The `calendar-notes-web` pipeline refuses to send one while this folder has uncommitted changes.
+- **Test version:** each app's pipeline, such as `calendar-notes-web`'s, makes a `test/<app>-<version>` branch for each new version through `pin.sh`, in this repo's folder, and its commit starts a run. `pin.sh` refuses one while this folder has uncommitted changes.
 - **Config change:** when the work is ready, make a `test/config-<name>` branch from it. Each commit on it starts a run.
 
 `main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and `main` matches the newest release set. A change is tested with the versions on `main`.
 
 #### Versions and release sets
 - **Version:** `VERSION` holds the major and minor number, such as `0.1`, which is changed by hand. Each passing run gets the next patch number, one higher than the newest release set. A version is never reused.
-- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `calendar-notes-gitops` and `calendar-notes-web` versions that passed together. It is the only record of the version.
+- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `calendar-notes-gitops` version and each app's version that passed together, one `calendar-notes-<name>: <version>` line each. Older sets have the same lines, so every set reads the same way. It is the only record of the version.
 
 To list the release sets, newest first, with what each one holds:
 ```sh
@@ -460,7 +459,7 @@ Reject a release set after a rollback, when its web version was at fault. A reje
 git tag -a rejected/<version> -m "<reason>" 'release/<version>^{}'
 ```
 
-Then set the web version on `main` back by hand to a good one, through a config change on a test branch, so later changes aren't tested with the faulty one. `pin-web.sh` does this, with the good version and its fingerprint as named in that version's own release set (see Pinning a web version). Until then, every run tests with the faulty web version.
+Then set the web version on `main` back by hand to a good one, through a config change on a test branch, so later changes aren't tested with the faulty one. `pin.sh` does this, with the app's name and the good version and its fingerprint as named in that version's own release set (see Pinning an app version). Until then, every run tests with the faulty web version.
 
 To list the rejected release sets with their reasons:
 ```sh
@@ -473,11 +472,11 @@ git tag -d rejected/<version>
 ```
 
 #### Image cleanup
-Image cleanup only touches the `calendar-notes-web` images. Anything else in the registry is never removed. Every version a release set names is always kept, because a rollback may pick any release set.
+Image cleanup only touches the app images, `calendar-notes-<app>`, and their test images, `calendar-notes-<app>-e2e`. Anything else in the registry is never removed. A test image stays as long as its app image does. Every version a release set names is always kept, because a rollback may pick any release set.
 
-It removes only the version this run tested, and only when its tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
+It removes only the app versions this run tested, and only when their tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
 
-Two versions can share one image: Docker's build cache gives a web commit that leaves the built web image unchanged the same image as an earlier version, and removing an image removes every version on it. So the `calendar-notes-web` pipeline asks the registry before each push, and records in each test version's "Pin web version <version>" commit whether its image is new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `Image:` line of that commit. A version whose commit says `Image already in the registry`, or that has no `Image:` line, keeps its image. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
+Two versions can share one image: Docker's build cache gives a commit that leaves a built image unchanged the same image as an earlier version, and removing an image removes every version on it. This goes for test images too, such as when only the app changed. So each app's pipeline asks the registry before each push, and records in each test version's "Pin <app> version <version>" commit whether its image and test image are new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `<App> image:` line of that commit, such as `Web image:`, and its test image by the one on the `<App> e2e image:` line. An image whose line says `Existing image reused (no cleanup needed)`, or that has no such line, such as a test version from before this wording, stays. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
 
 Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-gitops` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
 
