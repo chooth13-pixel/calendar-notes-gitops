@@ -6,7 +6,7 @@ bats_require_minimum_version 1.5.0
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
 
-# use_fakes: puts the mock tools in script-tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, helm, trivy and kustomize. Each call is written to a log file. The change ends with the test.
+# use_fakes: puts the mock tools in scripts/tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, helm, trivy and kustomize. Each call is written to a log file. The change ends with the test.
 use_fakes() {
   export PATH="$BATS_TEST_DIRNAME/fakes:$PATH"
   export FAKE_LOG="$BATS_TEST_TMPDIR/calls.log"
@@ -23,9 +23,10 @@ isolate_git() {
 # make_gitops_repo: makes a throwaway gitops repo with a copy of the four scripts, VERSION at 0.2, and small base/, prod/, observability/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. observability/ also gets a copy of the Prometheus chart's three files (source, HelmRelease and settings), which the image scan reads.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
-  local dir=$1 source="$BATS_TEST_DIRNAME/.."
+  local dir=$1 source="$BATS_TEST_DIRNAME/../.."
   git init --quiet --initial-branch=main "$dir"
-  cp "$source/pipeline.sh" "$source/promote.sh" "$source/test-stack.sh" "$source/pin.sh" "$dir/"
+  mkdir "$dir/scripts"
+  cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$dir/scripts/"
   echo "0.2" > "$dir/VERSION"
   mkdir "$dir/base" "$dir/prod" "$dir/observability" "$dir/test"
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"

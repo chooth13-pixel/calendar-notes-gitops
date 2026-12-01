@@ -10,4 +10,4 @@ unset $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 [ -n "${KUBECTL:-}" ] || KUBECTL=$(git config --type=path --get pipeline.kubectl)
 [ -n "${HELM:-}" ] || HELM=$(git config --type=path --get pipeline.helm)
 export PIPELINE_KUBECONFIG KUBECTL HELM
-exec ./pipeline.sh
+exec ./scripts/pipeline.sh

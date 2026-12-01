@@ -19,8 +19,8 @@
 # (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
-# Move to the folder this script lives in, so it works from any folder.
-cd "$(dirname "$0")"
+# Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
+cd "$(dirname "$0")/.."
 
 # The flux and kubectl to use. FLUX and KUBECTL can name other ones, such as copies that are not on the PATH.
 readonly flux="${FLUX:-flux}"
@@ -43,7 +43,7 @@ readonly wait_time="3m"
 readonly live_tag="promoted"
 
 # The release set to promote, named as the argument.
-# Use it as: ./promote.sh release/<version>
+# Use it as: ./scripts/promote.sh release/<version>
 readonly release="${1:-}"
 
 # The commit the release set is on, or nothing when it is not a release set tag.
@@ -82,7 +82,7 @@ run_stage() {
 # Use it as: check_release "<release set>" "<its commit>"
 check_release() {
   local name=$1 target=$2
-  [ -n "$name" ] || { echo "Name the release set to promote, as in ./promote.sh release/<version>. git tag --list 'release/*' lists them."; return 1; }
+  [ -n "$name" ] || { echo "Name the release set to promote, as in ./scripts/promote.sh release/<version>. git tag --list 'release/*' lists them."; return 1; }
   [[ "$name" == release/* && -n "$target" ]] && { echo "Release set to promote: $name."; return 0; }
   echo "$name is not a release set. git tag --list 'release/*' lists them."
   return 1

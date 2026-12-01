@@ -21,7 +21,7 @@ setup() {
   export FAKE_APPLIED_COMMIT="$released"
 
   # Act
-  run "$GITOPS/promote.sh" release/0.2.5 <<< "y"
+  run "$GITOPS/scripts/promote.sh" release/0.2.5 <<< "y"
 
   # Assert
   run git -C "$BATS_TEST_TMPDIR/origin.git" rev-parse "promoted^{commit}"
@@ -41,7 +41,7 @@ setup() {
   export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
 
   # Act
-  run "$GITOPS/promote.sh" release/0.2.5 <<< "y"
+  run "$GITOPS/scripts/promote.sh" release/0.2.5 <<< "y"
 
   # Assert
   run grep --fixed-strings --line-regexp "flux --context kind-calendar-notes reconcile source git calendar-notes-gitops" "$FAKE_LOG"
@@ -59,7 +59,7 @@ setup() {
   set_rejected 0.2.5 "Web 0.2.1 loses events on save"
 
   # Act
-  run "$GITOPS/promote.sh" release/0.2.5 <<< "y"
+  run "$GITOPS/scripts/promote.sh" release/0.2.5 <<< "y"
 
   # Assert
   run git -C "$BATS_TEST_TMPDIR/origin.git" rev-parse --verify --quiet refs/tags/promoted

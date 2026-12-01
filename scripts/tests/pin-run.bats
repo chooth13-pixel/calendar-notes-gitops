@@ -20,7 +20,7 @@ setup() {
   note=$(printf 'Web image: %s (for cleanup purpose)\nWeb e2e image: sha256:bbbb (for cleanup purpose)' "$fingerprint")
 
   # Act
-  run "$GITOPS/pin.sh" web 0.2.1 "$fingerprint" "$note"
+  run "$GITOPS/scripts/pin.sh" web 0.2.1 "$fingerprint" "$note"
 
   # Assert
   run git -C "$GITOPS" log -1 --format=%B test/web-0.2.1
@@ -39,7 +39,7 @@ refused_pin() {
   if [ "$change" = yes ]; then echo "change" > "$GITOPS/unfinished.txt"; fi
 
   # Act
-  run "$GITOPS/pin.sh" web 0.2.1 "$fingerprint" "Web image: $fingerprint (for cleanup purpose)"
+  run "$GITOPS/scripts/pin.sh" web 0.2.1 "$fingerprint" "Web image: $fingerprint (for cleanup purpose)"
 
   # Assert
   assert_failure
@@ -69,7 +69,7 @@ bats_test_function --description "given a fingerprint that is not a full sha256,
   export KUSTOMIZE=false
 
   # Act
-  run "$GITOPS/pin.sh" web 0.2.1 "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Web image: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (for cleanup purpose)"
+  run "$GITOPS/scripts/pin.sh" web 0.2.1 "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Web image: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (for cleanup purpose)"
 
   # Assert
   assert_failure

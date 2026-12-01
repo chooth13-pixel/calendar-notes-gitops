@@ -2,7 +2,7 @@
 #
 # Runs one command inside a fresh, throwaway test stack.
 #
-#   PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
+#   PIPELINE_KUBECONFIG=<key-file> ./scripts/test-stack.sh <command> <arguments>
 #
 # 1. Wipes any test stack left over from an earlier run that was killed.
 # 2. Creates the test stack and waits for every app in it to be up.
@@ -17,8 +17,8 @@
 # (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
-# Move to the folder this script lives in, so "test" always means this repo's test/ folder.
-cd "$(dirname "$0")"
+# Move to the repo folder, one up from the folder this script lives in, so "test" always means this repo's test/ folder.
+cd "$(dirname "$0")/.."
 
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"

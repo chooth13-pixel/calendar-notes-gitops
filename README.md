@@ -33,7 +33,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 How the cluster is set up, what it should run, and how a change gets there: the desired state, the pipeline, promotion and the health check.
 
 ### Setup
-Run these from the root of this repo. The script tests use bats, kept as git submodules in `script-tests/`. Clone with `git clone --recurse-submodules <url>`, or fetch them in an existing copy with `git submodule update --init`.
+Run these from the root of this repo. The script tests use bats, kept as git submodules in `scripts/tests/`. Clone with `git clone --recurse-submodules <url>`, or fetch them in an existing copy with `git submodule update --init`.
 
 #### 1. Create the cluster
 ```sh
@@ -153,7 +153,7 @@ kubectl apply -f sync/
 
 Then promote the newest release set, made by the first passing run (see Promotion below):
 ```sh
-./promote.sh release/<version>
+./scripts/promote.sh release/<version>
 ```
 
 Check that Flux has applied it:
@@ -241,7 +241,7 @@ Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization
 #### Run something in the test stack
 `test-stack.sh` runs one command inside a fresh test stack. It uses the pipelines' own login, so name their key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
-PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
+PIPELINE_KUBECONFIG=<key-file> ./scripts/test-stack.sh <command> <arguments>
 ```
 
 It does four things, in order:
@@ -256,13 +256,13 @@ The key file only covers the script's own steps. The command itself runs with yo
 
 > **Note: tools not on the PATH.** The script finds kubectl on the PATH. To use a copy kept elsewhere, name it in `KUBECTL`:
 > ```sh
-> KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./test-stack.sh <command> <arguments>
+> KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./scripts/test-stack.sh <command> <arguments>
 > ```
 
 ### Pinning an app version
 `pin.sh` writes a new version of an app into this repo as a test version. It serves every app: an app's pipeline, such as `calendar-notes-web`'s, calls it after it pushes its image and test image, with the app's name, the version, the image's registry fingerprint and the image lines, so only this repo writes its own desired state. It can also be run by hand, from any folder:
 ```sh
-KUSTOMIZE=<tools-dir>/kustomize ./pin.sh <app> <version> <fingerprint> "<image lines>"
+KUSTOMIZE=<tools-dir>/kustomize ./scripts/pin.sh <app> <version> <fingerprint> "<image lines>"
 ```
 
 - It needs git and the standalone [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/) v5 or later, because `kubectl kustomize` can't edit. `KUSTOMIZE` names a copy that is not on the PATH; a run started by an app's pipeline takes it from this copy's own git config when it is not set, so set it once with `git config pipeline.kustomize <tools-dir>/kustomize`.
@@ -278,12 +278,12 @@ curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oc
 ### Pipeline
 `pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
 ```sh
-PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
+PIPELINE_KUBECONFIG=<key-file> ./scripts/pipeline.sh
 ```
 
 > **Note: tools not on the PATH.** The pipeline finds kubectl, docker, helm and trivy on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER`, `HELM` and `TRIVY`:
 > ```sh
-> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker HELM=<tools-dir>/helm TRIVY=<tools-dir>/trivy PIPELINE_KUBECONFIG=<key-file> ./pipeline.sh
+> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker HELM=<tools-dir>/helm TRIVY=<tools-dir>/trivy PIPELINE_KUBECONFIG=<key-file> ./scripts/pipeline.sh
 > ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
@@ -304,18 +304,18 @@ A passing run ends with `Pipeline passed`. A run that failed or was stopped ends
 A run's output shows only in the terminal that started it, and is not kept once that terminal is closed. The `calendar-notes-web` pipeline works the same way; see that repo's README.
 
 #### Script tests
-`./script-tests.sh` tests `pipeline.sh`, `promote.sh` and `pin.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
+`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh` and `pin.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./scripts/script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`script-tests/pipeline-run.bats`, `script-tests/promote-run.bats` and `script-tests/pin-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `script-tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize`, `helm` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, and removes nothing when the tests pass. The pin tests check the test branch, the commit and the kustomize call, and that a refused or failed pin leaves nothing behind. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
+- **Behavioral tests** (`scripts/tests/pipeline-run.bats`, `scripts/tests/promote-run.bats` and `scripts/tests/pin-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize`, `helm` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, and removes nothing when the tests pass. The pin tests check the test branch, the commit and the kustomize call, and that a refused or failed pin leaves nothing behind. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
 
-The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `script-tests/bats/` and `script-tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
+The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
 #### Bats submodules installation
 The submodules were added once, with these commands from the repo root. A fresh clone doesn't need them: `git clone --recurse-submodules` or `git submodule update --init` fetches them.
 ```sh
-git submodule add https://github.com/bats-core/bats-core.git script-tests/bats
-git submodule add https://github.com/bats-core/bats-support.git script-tests/test_helper/bats-support
-git submodule add https://github.com/bats-core/bats-assert.git script-tests/test_helper/bats-assert
+git submodule add https://github.com/bats-core/bats-core.git scripts/tests/bats
+git submodule add https://github.com/bats-core/bats-support.git scripts/tests/test_helper/bats-support
+git submodule add https://github.com/bats-core/bats-assert.git scripts/tests/test_helper/bats-assert
 ```
 Each one is then pinned to a release tag, by checking out the tag in the submodule and committing the change.
 
@@ -405,7 +405,7 @@ git tag --list 'release/*' --sort=-version:refname -n5
 #### Promotion
 `promote.sh` makes a release set the new desired state, so it becomes what runs in the real stack. It is the only way to change the real stack, and it starts no pipeline run. Run it from `main`, so the newest copy of the script, with all its checks, does the promotion. Name the release set to promote, whether the newest one or an earlier one for a rollback. The folder stays where it is:
 ```sh
-./promote.sh release/<version>
+./scripts/promote.sh release/<version>
 ```
 
 The newest release set is the first one this lists (see Versions and release sets above):
@@ -417,7 +417,7 @@ To go back to an earlier release set, see Rollback below.
 
 > **Note: tools not on the PATH.** The script finds flux and kubectl on the PATH. To use copies kept elsewhere, name them in `FLUX` and `KUBECTL`:
 > ```sh
-> FLUX=<tools-dir>/flux KUBECTL=<tools-dir>/kubectl ./promote.sh release/<version>
+> FLUX=<tools-dir>/flux KUBECTL=<tools-dir>/kubectl ./scripts/promote.sh release/<version>
 > ```
 
 The script uses the admin login to the real cluster, the `kind-calendar-notes` context. Its steps, in order:
@@ -448,7 +448,7 @@ A rollback promotes an earlier release set again, and the sync agent applies it.
    ```
 2. Promote it by name, from `main`:
    ```sh
-   ./promote.sh release/<version>
+   ./scripts/promote.sh release/<version>
    ```
 3. Check the cluster's status again (see Check the cluster's status below).
 4. Judge the release set you rolled back from. If its web version was at fault, reject it (see Reject a release set below). If its config was at fault, leave it unmarked, so a config fix is tested with that web version, which `main` still holds.

@@ -27,8 +27,8 @@
 # (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
-# Move to the folder this script lives in, so it works from any folder.
-cd "$(dirname "$0")"
+# Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
+cd "$(dirname "$0")/.."
 
 # Remember when the run started. SECONDS is bash's built-in timer.
 # "readonly" makes bash refuse any later change to the value.
@@ -304,7 +304,7 @@ show_apps() {
 # Use it as: run_tests "<app>" "<version>"
 run_tests() {
   local app=$1 version=$2
-  ./test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -e BASE_URL="$test_address" "$registry/$app_prefix$app-e2e:$version"
+  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -e BASE_URL="$test_address" "$registry/$app_prefix$app-e2e:$version"
 }
 
 # run_tests_marked: runs one app's tests, and marks that app's version as failed when the tests themselves fail.

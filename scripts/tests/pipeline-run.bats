@@ -20,7 +20,7 @@ setup() {
   stub_e2e_result 0
 
   # Act
-  run "$GITOPS/pipeline.sh"
+  run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
   run git -C "$GITOPS" tag --list release/0.2.5 --format='%(contents)'
@@ -42,7 +42,7 @@ setup() {
   tested=$(git -C "$GITOPS" rev-parse HEAD)
 
   # Act
-  run "$GITOPS/pipeline.sh"
+  run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
   run git -C "$GITOPS" rev-parse main
@@ -65,7 +65,7 @@ setup() {
   stub_e2e_result 0
 
   # Act
-  run "$GITOPS/pipeline.sh"
+  run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
   run grep --fixed-strings --line-regexp "docker run --rm --init --ipc=host --network kind -e BASE_URL=http://calendar-notes-control-plane:30081 localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
@@ -86,7 +86,7 @@ setup() {
   stub_e2e_result 1
 
   # Act
-  run "$GITOPS/pipeline.sh"
+  run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
   run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web/manifests/sha256:feed" "$FAKE_LOG"
@@ -106,7 +106,7 @@ setup() {
   stub_e2e_result 0
 
   # Act
-  run "$GITOPS/pipeline.sh"
+  run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
   run grep --fixed-strings "curl -sf -X DELETE http://localhost:5001/v2/" "$FAKE_LOG"

@@ -1,6 +1,13 @@
 # Test conventions
 
-Every test in this repo follows these conventions. Today that means the script tests (bats) in `script-tests/`.
+Every test in this repo follows these conventions. Today that means the script tests (bats) in `scripts/tests/`.
+
+## Layout
+
+- `scripts/` holds the scripts: `pipeline.sh`, `promote.sh`, `pin.sh`, `test-stack.sh` and the test runner, `script-tests.sh`.
+- `scripts/tests/` holds the script tests: the test files (`*.bats`), their shared setup (`helpers.bash`), the mock tools (`fakes/`), and bats with its helpers as pinned git submodules (`bats/` and `test_helper/`).
+
+## Conventions
 
 - **Arrange, act, assert:** each test's body has three sections, in this order, each opened by a comment: `Arrange` sets up what the test needs, `Act` does the one thing under test, and `Assert` checks the result. When the shared setup already arranges everything, the `Arrange` comment says so.
 - **Values set in the test:** shared setup, such as bats' `setup`, builds only the common ground, such as the mock tools and throwaway repos. Each test sets the values it depends on in its own `Arrange`, with shared helper functions such as `set_release_set 0.2.4 0.2.0` or `stub_e2e_result 0`, even when they match the mocks' defaults.
@@ -24,7 +31,7 @@ For example, in bats:
   stub_e2e_result 1
 
   # Act
-  run "$GITOPS/pipeline.sh"
+  run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
   run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web/manifests/sha256:feed" "$FAKE_LOG"

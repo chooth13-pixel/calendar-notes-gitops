@@ -8,7 +8,7 @@
 #   Commit:  commits it as "Pin <app> version <version>", with the image lines in the message, which image cleanup reads. The commit starts this repo's pipeline through its git hooks, and waits for it. The pipeline's result does not change this script's result.
 #   Undo:    when the branch, pin or commit step fails, the folder goes back to the branch it was on, and the test branch is deleted, so nothing is left behind.
 #
-# Use it as: ./pin.sh <app> <version> <fingerprint> "<image lines>"
+# Use it as: ./scripts/pin.sh <app> <version> <fingerprint> "<image lines>"
 # It needs git and kustomize v5 or later. KUSTOMIZE, or pipeline.kustomize in this copy's git config, can name a copy that is not on the PATH.
 # Its script conventions are in SCRIPTS.md.
 
@@ -19,8 +19,8 @@
 # (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
-# Move to the folder this script lives in, so it works from any folder.
-cd "$(dirname "$0")" || exit 1
+# Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
+cd "$(dirname "$0")/.." || exit 1
 
 # The kustomize to use: KUSTOMIZE when set, else pipeline.kustomize from this copy's own git config, as the pipeline's tools come from it (see README.md, Pipeline), else the one on the PATH. "--type=path" turns a leading ~ into the home folder.
 readonly kustomize="${KUSTOMIZE:-$(git config --type=path --get pipeline.kustomize || echo kustomize)}"
@@ -53,7 +53,7 @@ check_fingerprint() {
 check_args() {
   local app=$1 version=$2 fingerprint=$3 note=$4
   [ -n "$version" ] && [ -n "$note" ] && check_app "$app" && check_fingerprint "$fingerprint" && return 0
-  echo "Use it as: ./pin.sh <app> <version> <fingerprint> \"<image lines>\""
+  echo "Use it as: ./scripts/pin.sh <app> <version> <fingerprint> \"<image lines>\""
   return 1
 }
 
