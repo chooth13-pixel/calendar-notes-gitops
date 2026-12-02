@@ -11,7 +11,7 @@
 # It ends with the command's own result, so the caller sees whether the command passed.
 # When the test stack cannot be wiped or created, it ends with 3 instead, so the caller can tell that apart from a failing command.
 #
-# It uses the pipelines' own login, which can only reach the test namespace (see cluster/pipeline-access.yaml).
+# It uses the pipelines' own login, which can only reach the test namespace (set up by calendar-notes-infra).
 # The test namespace itself stays; only the stack inside it (test/) is created and wiped.
 
 # (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
@@ -23,10 +23,10 @@ cd "$(dirname "$0")/.."
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
 
-# The pipelines' key file (see README, Setup step 7). There is no fallback to the default login,
+# The pipelines' key file, made by calendar-notes-infra. There is no fallback to the default login,
 # because that login can change the real stack.
 if [ -z "${PIPELINE_KUBECONFIG:-}" ]; then
-  echo "PIPELINE_KUBECONFIG is not set. Name the pipelines' key file in it (see README, Setup step 7)." >&2
+  echo "PIPELINE_KUBECONFIG is not set. Name the pipelines' key file in it (made by calendar-notes-infra; see README, Pipeline)." >&2
   exit 2
 fi
 readonly kubeconfig="$PIPELINE_KUBECONFIG"
@@ -34,7 +34,7 @@ readonly kubeconfig="$PIPELINE_KUBECONFIG"
 # Always this project's cluster, as named in the key file.
 readonly context="kind-calendar-notes"
 
-# The test stack's address on this machine. Node port 30081 is mapped to it in cluster/kind-config.yaml.
+# The test stack's address on this machine. Node port 30081 is mapped to it by the cluster that calendar-notes-infra builds.
 readonly test_address="http://localhost:8081"
 
 # kube: runs kubectl with the pipelines' key file and this project's cluster.

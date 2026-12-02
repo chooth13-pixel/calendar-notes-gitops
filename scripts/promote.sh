@@ -29,10 +29,10 @@ readonly kubectl="${KUBECTL:-kubectl}"
 # The real cluster's admin login, as kind names it.
 readonly context="kind-calendar-notes"
 
-# The GitHub remote that the sync agent reads the promoted tag from (see sync/source.yaml).
+# The GitHub remote that the sync agent reads the promoted tag from (see the sync agent's source in calendar-notes-infra).
 readonly remote="origin"
 
-# The sync agent's source and apply objects in the cluster (see sync/).
+# The sync agent's source and apply objects in the cluster, set up by calendar-notes-infra.
 readonly flux_source="calendar-notes-gitops"
 readonly flux_apply="calendar-notes-prod"
 

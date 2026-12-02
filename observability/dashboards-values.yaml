@@ -1,5 +1,5 @@
 # The Grafana chart's settings. The sync agent reads them through the grafana-values ConfigMap (see dashboards.yaml and kustomization.yaml), and the pipeline gives the same file to Helm, to list the chart's images for the third-party image scan.
-# Node port 30082 is mapped to localhost:8082 in cluster/kind-config.yaml, on the local machine only.
+# Node port 30082 is mapped to localhost:8082 by the cluster that calendar-notes-infra builds, on the local machine only.
 service:
   type: NodePort
   nodePort: 30082

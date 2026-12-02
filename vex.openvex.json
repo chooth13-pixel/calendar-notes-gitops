@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "urn:calendar-notes-gitops:vex:third-party-images",
   "author": "calendar-notes-gitops maintainers",
-  "timestamp": "2026-11-27T12:00:00Z",
-  "version": 3,
+  "timestamp": "2026-12-02T12:00:00Z",
+  "version": 4,
   "statements": [
     {
       "vulnerability": {
@@ -459,6 +459,126 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "Tempo server status page shows the S3 encryption key. Grafana's bundled tempo plugin only reads traces: it runs no Tempo server or status page, has no S3 storage, and dashboards-values.yaml disables it until traces are added."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137181"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/grafana?repository_url=index.docker.io/grafana/grafana",
+          "subcomponents": [
+            {
+              "@id": "pkg:golang/github.com/openfga/openfga@v1.18.3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "OpenFGA unauthorized access through request evaluation timeouts and query caching. In Grafana 13.3.2, OpenFGA serves only the experimental zanzana authorization engine, which is off by default, and dashboards-values.yaml does not turn it on, so the OpenFGA server never runs. Turning zanzana on means removing this statement. Fixed in OpenFGA 1.23.0, not yet in a Grafana release."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140044"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/trivy-operator?repository_url=mirror.gcr.io/aquasec/trivy-operator",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.37.0-r31"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.37.0-r31"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.37.0-r31"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox@1.37.0-r31"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.37.0-r31"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.37.0-r31"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "BusyBox HTTP daemon shows files outside its document root when none is set. The Trivy Operator and Trivy images run only their trivy-operator or trivy program and never start BusyBox's HTTP daemon. Fixed in busybox 1.37.0-r32, not yet in a Trivy Operator release; Trivy 0.77.0 likely has it, and pinning it makes the trivy entry stop matching."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-107494"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/trivy-operator?repository_url=mirror.gcr.io/aquasec/trivy-operator",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "OpenSSL crash through unbounded QUIC frame queueing. The Trivy Operator and Trivy images run only their trivy-operator or trivy program, Go programs that use Go's own TLS, not OpenSSL, and make no QUIC connections. Fixed in OpenSSL 3.5.10-r0, not yet in a Trivy Operator release; Trivy 0.77.0 likely has it, and pinning it makes the trivy entry stop matching."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124709"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/trivy-operator?repository_url=mirror.gcr.io/aquasec/trivy-operator",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+            },
+            {
+              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "OpenSSL memory leak in QUIC stream handling. The Trivy Operator and Trivy images run only their trivy-operator or trivy program, Go programs that use Go's own TLS, not OpenSSL, and make no QUIC connections. Fixed in OpenSSL 3.5.9-r2, not yet in a Trivy Operator release; Trivy 0.77.0 likely has it, and pinning it makes the trivy entry stop matching."
     }
   ]
 }

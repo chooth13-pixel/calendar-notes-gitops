@@ -10,7 +10,7 @@ resources:
 patches:
   # The web server's log reader, in the real stack only (see log-reader.yaml).
   - path: log-reader-patch.yaml
-  # Node port 30080 is mapped to localhost:8080 in cluster/kind-config.yaml.
+  # Node port 30080 is mapped to localhost:8080 by the cluster that calendar-notes-infra builds.
   # This address must never change: browser data is tied to it.
   - target:
       kind: Service

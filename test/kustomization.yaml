@@ -1,15 +1,14 @@
 # The throwaway test stack: the same web app and version as the real stack,
 # in its own namespace and at its own address. Only the pipelines create it, and
 # it is wiped after each run. It sets no version: that comes from base/.
-# The namespace itself is not here: it stays, and is set up once with the
-# pipelines' access in cluster/pipeline-access.yaml.
+# The namespace itself is not here: it stays, and is set up once with the pipelines' access in calendar-notes-infra.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: calendar-notes-test
 resources:
   - ../base
 patches:
-  # Node port 30081 is mapped to localhost:8081 in cluster/kind-config.yaml.
+  # Node port 30081 is mapped to localhost:8081 by the cluster that calendar-notes-infra builds.
   # A separate address keeps test data apart from real events.
   - target:
       kind: Service

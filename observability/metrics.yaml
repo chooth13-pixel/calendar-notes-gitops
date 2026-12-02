@@ -5,6 +5,10 @@ metadata:
   name: prometheus
 spec:
   interval: 1h
+  # On a fresh cluster every image is fetched at once, so a first install can miss Helm's wait. Retry it, rather than leaving it failed until someone forces it.
+  install:
+    remediation:
+      retries: 3
   chartRef:
     kind: OCIRepository
     name: prometheus

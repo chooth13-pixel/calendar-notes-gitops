@@ -1,4 +1,4 @@
-# The observability stack of the real stack: the metrics collector, the log store with its collector, the image scanner and the dashboards. The sync agent applies it as its own item (sync/observability.yaml), apart from the web app in prod/, so a broken observability stack never makes the web app look failed.
+# The observability stack of the real stack: the metrics collector, the log store with its collector, the image scanner and the dashboards. The sync agent applies it as its own item, set up by calendar-notes-infra, apart from the web app in prod/, so a broken observability stack never makes the web app look failed.
 # It uses the namespace that prod/ creates.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

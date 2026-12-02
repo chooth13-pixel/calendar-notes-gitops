@@ -18,11 +18,11 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 
 ## Build-time choices
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
-- Tools: kind v0.33.0, kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs Helm 3.8 or newer, which can fill in charts kept in OCI registries, and [Trivy](https://trivy.dev) for the third-party image scan.
-- Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37. The local image registry runs as a separate container linked to it. The addresses for the real app, the test stack and the dashboards are set when the cluster is created.
-- Registry: a container named `calendar-notes-registry`, at `localhost:5001`. Rebuilding the cluster loses its link to the registry, so repeat the link steps below after every rebuild.
-- Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`, and the dashboards are `localhost:8082`. Set in `cluster/kind-config.yaml`, on the local machine only.
-- Sync agent: Flux 2.10.1.
+- Tools: kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs Helm 3.8 or newer, which can fill in charts kept in OCI registries, and [Trivy](https://trivy.dev) for the third-party image scan.
+- Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37, built by `calendar-notes-infra`. The local image registry runs as a separate container linked to it.
+- Registry: a container named `calendar-notes-registry`, at `localhost:5001`, set up and linked to the cluster by `calendar-notes-infra`.
+- Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`, and the dashboards are `localhost:8082`. Set by `calendar-notes-infra`, on the local machine only.
+- Sync agent: Flux 2.10.1, installed by `calendar-notes-infra`.
 - Pipeline: a plain local script in this repo.
 - Metrics: Prometheus, from the official Helm chart 29.49.0 (Prometheus v3.16.0), in the real stack only.
 - Image scanner: Trivy Operator v0.36.1, from Aqua Security's Helm chart 0.38.1, in the real stack only.
@@ -35,123 +35,18 @@ How the cluster is set up, what it should run, and how a change gets there: the 
 ### Setup
 Run these from the root of this repo. The script tests use bats, kept as git submodules in `scripts/tests/`. Clone with `git clone --recurse-submodules <url>`, or fetch them in an existing copy with `git submodule update --init`.
 
-#### 1. Create the cluster
-```sh
-kind create cluster --config cluster/kind-config.yaml
-```
+#### 1. Build the platform
+This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform: the cluster with its three addresses, the local image registry and its link to the cluster, the sync agent with its secrets, what it follows in this repo, and the pipelines' own login with their key file. Follow its README first.
 
-> **Note:** The addresses can't be changed on a running cluster. To add or change one in `cluster/kind-config.yaml`, delete the cluster and create it again, then repeat every setup step below:
-> ```sh
-> kind delete cluster --name calendar-notes
-> kind create cluster --config cluster/kind-config.yaml
-> ```
-> This loses everything inside the cluster, such as the collector's numbers. The registry runs outside the cluster, so its images stay.
+Once it is built, the sync agent follows the signed `promoted` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. It applies two items from it, each with its own status: the web app (`prod/`) and the observability stack (`observability/`). `.sourceignore` keeps what it fetches to `base/`, `prod/` and `observability/`.
 
-Reference: https://kind.sigs.k8s.io/docs/user/configuration/
+Reference: https://fluxcd.io/flux/components/source/gitrepositories/
 
-#### 2. Create the image registry
-```sh
-docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --name calendar-notes-registry registry:3
-```
+#### 2. Set up promotion signing
+`promote.sh` signs the `promoted` tag, so it needs `gpg.format ssh` and `user.signingkey` set in this repo. The sync agent refuses a `promoted` tag that is unsigned or signed by a key it does not trust, and keeps running what it last applied. The public half of this key is the one `calendar-notes-infra` gives the sync agent to trust.
 
-`REGISTRY_STORAGE_DELETE_ENABLED=true` lets the pipeline's image cleanup remove images. Without it, the registry refuses every delete.
-
-If the registry was created without that setting, recreate it with the setting, keeping its images. Rename the old container, start the new one on the old one's storage (`--volumes-from`), then remove the old container. The storage stays, because the new container uses it:
-```sh
-docker rename calendar-notes-registry calendar-notes-registry-old
-docker stop calendar-notes-registry-old
-docker run -d --restart=always -p 127.0.0.1:5001:5000 -e REGISTRY_STORAGE_DELETE_ENABLED=true --volumes-from calendar-notes-registry-old --name calendar-notes-registry registry:3
-docker rm calendar-notes-registry-old
-```
-Then repeat step 3, because the new container is not yet linked to the cluster.
-
-Reference: https://hub.docker.com/_/registry
-
-#### 3. Link the registry to the cluster
-Repeat this step after every cluster rebuild.
-
-Connect the registry to the kind network:
-```sh
-docker network connect kind calendar-notes-registry
-```
-
-Create the folder that tells the cluster where the registry is:
-```sh
-docker exec calendar-notes-control-plane mkdir -p /etc/containerd/certs.d/localhost:5001
-```
-
-Add the registry's address to it:
-```sh
-docker exec calendar-notes-control-plane sh -c 'echo "[host.\"http://calendar-notes-registry:5000\"]" > /etc/containerd/certs.d/localhost:5001/hosts.toml'
-```
-
-#### 4. Check the registry
-From this machine:
-```sh
-curl -s http://localhost:5001/v2/
-```
-
-From inside the cluster:
-```sh
-docker exec calendar-notes-control-plane curl -s http://calendar-notes-registry:5000/v2/
-```
-
-Both checks should print `{}`, which means the registry is up and reachable.
-
-Reaching the registry is not the same as pulling from it, so also check a real pull. This check needs a web image in the registry, so run it once one has been pushed. Ask the cluster to pull the web image, by the same address the desired state uses. Replace `<version>` with the version pinned in `base/kustomization.yaml`:
-```sh
-docker exec calendar-notes-control-plane crictl pull localhost:5001/calendar-notes-web:<version>
-```
-
-The pull should print `Image is up to date for` followed by an image ID. That means the link from step 3 works and the cluster can pull images.
-
-#### 5. Install the sync agent
-Flux is the sync agent. It keeps the cluster matching the desired state. This step only installs it. Step 6 tells it what to follow.
-
-Check that the cluster is ready for Flux:
-```sh
-flux check --pre
-```
-
-Install Flux at the pinned version:
-```sh
-flux install --version=v2.10.1
-```
-
-Check that it runs:
-```sh
-flux check
-```
-
-The last check should end with `✔ all checks passed`.
-
-To upgrade Flux later, replace the flux tool with the new version, then run the install command above again with the new version number. It updates Flux in the cluster in place, and the desired state stays as it is.
-
-Reference: https://fluxcd.io/flux/installation/
-
-#### 6. Point the sync agent at the desired state
-Flux follows the signed `promoted` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. The files in `sync/` tell Flux where the tag is and what to apply from it: the web app (`sync/apply.yaml`) and the observability stack (`sync/observability.yaml`), as two items, each with its own status.
-
-`promote.sh` signs the tag, so it needs `gpg.format ssh` and `user.signingkey` set in this repo. Flux refuses a `promoted` tag that is unsigned or signed by a key it does not trust, and keeps running what it last applied.
-
-Create a read-only deploy key, so Flux can read this repo:
-```sh
-flux create secret git calendar-notes-gitops-deploy-key --namespace=flux-system --url=ssh://git@github.com/<owner>/calendar-notes-gitops --ssh-key-algorithm=ed25519
-```
-
-It prints a public key. On GitHub, add it under Settings, then Deploy keys, with write access off.
-
-Tell Flux which signing key to trust. Use the public half of the key that signs tags (see `git config user.signingkey`):
-```sh
-kubectl -n flux-system create secret generic calendar-notes-gitops-signers --from-file=release-signer.sshpub=<signing-key>.pub
-```
-
-Tell Flux to follow it:
-```sh
-kubectl apply -f sync/
-```
-
-Then promote the newest release set, made by the first passing run (see Promotion below):
+#### 3. Promote the first release set
+Promote the newest release set, made by the first passing run (see Promotion below):
 ```sh
 ./scripts/promote.sh release/<version>
 ```
@@ -163,54 +58,13 @@ flux get all -A
 
 The `gitrepository` line and both `kustomization` lines, `calendar-notes-prod` and `calendar-notes-observability`, should show `True` under `READY`. The web app then answers at `localhost:8080`.
 
-`.sourceignore` keeps what Flux fetches to `base/`, `prod/` and `observability/`.
-
-Reference: https://fluxcd.io/flux/components/source/gitrepositories/
-
-#### 7. Give the pipelines their access
-The pipelines get their own login, which can only create and wipe the test stack in the `calendar-notes-test` namespace. It can't change the real stack or create namespaces. `cluster/pipeline-access.yaml` sets up the namespace, the login, what it may do, and its long-lived token. The namespace stays; only the stack inside it is created and wiped.
-
-Apply it once, with your admin login:
-```sh
-kubectl --context kind-calendar-notes apply -f cluster/pipeline-access.yaml
-```
-
-Build the pipelines' key file at `<key-file>`. Keep it outside the repo folders, so it can never be committed. First read the cluster's address and certificate, and the login's token:
-```sh
-server="$(kubectl config view --raw --minify --context kind-calendar-notes -o jsonpath='{.clusters[0].cluster.server}')"
-ca="$(kubectl config view --raw --minify --context kind-calendar-notes -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
-token="$(kubectl --context kind-calendar-notes -n calendar-notes-test get secret pipeline-token -o jsonpath='{.data.token}' | base64 -d)"
-```
-
-Then write them into the key file, and make it readable by you only:
-```sh
-kubectl --kubeconfig <key-file> config set-cluster kind-calendar-notes --server="$server"
-kubectl --kubeconfig <key-file> config set clusters.kind-calendar-notes.certificate-authority-data "$ca"
-kubectl --kubeconfig <key-file> config set-credentials pipeline --token="$token"
-kubectl --kubeconfig <key-file> config set-context kind-calendar-notes --cluster=kind-calendar-notes --user=pipeline --namespace=calendar-notes-test
-chmod 600 <key-file>
-```
-
-Check what the key file can do:
-```sh
-kubectl --kubeconfig <key-file> --context kind-calendar-notes auth whoami
-kubectl --kubeconfig <key-file> --context kind-calendar-notes -n calendar-notes-test auth can-i create deployments
-kubectl --kubeconfig <key-file> --context kind-calendar-notes -n calendar-notes auth can-i patch deployments
-kubectl --kubeconfig <key-file> --context kind-calendar-notes auth can-i create namespaces
-```
-
-The first line should name `system:serviceaccount:calendar-notes-test:pipeline`. The second should say `yes`, and the last two `no`.
-
-Reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
-
 ### Desired state
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact version of each app.
 - `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the web server's log reader (see Metrics).
 - `observability/`: the real stack's observability stack: the metrics collector, the image scanner and the dashboards (see Metrics, Image scanner and Dashboards). It uses the namespace that `prod/` creates, and the sync agent applies it as its own item, so a broken observability stack never makes the web app look failed. The test stack has none.
-- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up once in Setup step 7. The sync agent never reads it.
-- `sync/`: what tells the sync agent to follow the promoted desired state (see Setup step 6).
+- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up by `calendar-notes-infra`. The sync agent never reads it.
 
 Each app's version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. An app is any image named `localhost:5001/calendar-notes-<app>`, such as `calendar-notes-web`; everything else about it, such as its test branch, test image and release set line, follows from that name. Each is always an exact version, never `latest`, with its registry fingerprint beside it (`digest:`), so every stack runs exactly the build that passed, even on a node that holds an older image under the same version. Only `pin.sh` writes these two lines (see Pinning an app version). Stacks build on `base/`, never on each other.
 
@@ -230,7 +84,7 @@ kubectl apply --dry-run=client -k observability
 Each line of the output should end with `(dry run)`, with no errors.
 
 #### Check the test stack
-Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up once in Setup step 7, so the diff also shows the real stack's Namespace and its log reader. The observability stack is in its own folder, so it is not part of the diff:
+Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up by `calendar-notes-infra`, so the diff also shows the real stack's Namespace and its log reader. The observability stack is in its own folder, so it is not part of the diff:
 ```sh
 kubectl kustomize test
 diff <(kubectl kustomize prod) <(kubectl kustomize test)
@@ -239,7 +93,7 @@ diff <(kubectl kustomize prod) <(kubectl kustomize test)
 Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization/
 
 #### Run something in the test stack
-`test-stack.sh` runs one command inside a fresh test stack. It uses the pipelines' own login, so name their key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
+`test-stack.sh` runs one command inside a fresh test stack. It uses the pipelines' own login, so name their key file (made by `calendar-notes-infra`) in `PIPELINE_KUBECONFIG`:
 ```sh
 PIPELINE_KUBECONFIG=<key-file> ./scripts/test-stack.sh <command> <arguments>
 ```
@@ -276,7 +130,7 @@ curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oc
 ```
 
 ### Pipeline
-`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the pipelines' key file (see Setup step 7) in `PIPELINE_KUBECONFIG`:
+`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the pipelines' key file (made by `calendar-notes-infra`) in `PIPELINE_KUBECONFIG`:
 ```sh
 PIPELINE_KUBECONFIG=<key-file> ./scripts/pipeline.sh
 ```
@@ -484,7 +338,7 @@ Garbage collect removes only the layers that no image points to. It runs while n
 After each sync, a health check confirms the web app is up. It has two parts:
 
 - `base/deployment.yaml` has a readiness probe. Every 10 seconds, the cluster asks the web app for its front page. The app counts as up only while it answers. Three missed answers in a row mark it as down.
-- `sync/apply.yaml` and `sync/observability.yaml` both have `wait: true`. After each sync, Flux waits up to 2 minutes for the web app, and separately for the metrics collector and the image scanner, to be up, and reports each result as its own status. A broken observability stack never makes the web app's item fail.
+- Both sync items, set up by `calendar-notes-infra`, have `wait: true`. After each sync, Flux waits up to 2 minutes for the web app, and separately for the metrics collector and the image scanner, to be up, and reports each result as its own status. A broken observability stack never makes the web app's item fail.
 
 The check only reports. Nothing restarts or rolls back the app automatically.
 

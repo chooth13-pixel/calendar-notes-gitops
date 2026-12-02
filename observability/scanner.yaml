@@ -13,9 +13,12 @@ spec:
       sourceRef:
         kind: HelmRepository
         name: aquasecurity
+  # On a fresh cluster every image is fetched at once, so a first install can miss Helm's wait. Retry it, rather than leaving it failed until someone forces it.
   # The chart's own item types, such as VulnerabilityReport, are created on install and updated with the chart.
   install:
     crds: Create
+    remediation:
+      retries: 3
   upgrade:
     crds: CreateReplace
   # The chart's settings live in scanner-values.yaml, which kustomization.yaml turns into the trivy-operator-values ConfigMap. Its name gets a hash of the file, so a settings change reaches the chart at once.
