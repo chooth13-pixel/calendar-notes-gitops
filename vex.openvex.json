@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "urn:calendar-notes-gitops:vex:third-party-images",
   "author": "calendar-notes-gitops maintainers",
-  "timestamp": "2026-12-02T12:00:00Z",
-  "version": 4,
+  "timestamp": "2026-12-02T18:00:00Z",
+  "version": 5,
   "statements": [
     {
       "vulnerability": {
@@ -267,69 +267,6 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-105437"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
-          "subcomponents": [
-            {
-              "@id": "pkg:apk/alpine/git@2.54.0-r0"
-            },
-            {
-              "@id": "pkg:apk/alpine/git-init-template@2.54.0-r0"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "git heap corruption while merging. git ships in the Trivy image only for repository scanning, which is not used; scan jobs copy only the trivy program and the server runs only trivy server."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-111760"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
-          "subcomponents": [
-            {
-              "@id": "pkg:apk/alpine/git@2.54.0-r0"
-            },
-            {
-              "@id": "pkg:apk/alpine/git-init-template@2.54.0-r0"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "git code execution through hostile submodules on recursive clones. Nothing here clones with git."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-114466"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
-          "subcomponents": [
-            {
-              "@id": "pkg:apk/alpine/git@2.54.0-r0"
-            },
-            {
-              "@id": "pkg:apk/alpine/git-init-template@2.54.0-r0"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "git file access through crafted fast-import streams. Nothing here runs git fast-import."
-    },
-    {
-      "vulnerability": {
         "name": "CVE-2026-78661"
       },
       "products": [
@@ -496,25 +433,11 @@
               "@id": "pkg:apk/alpine/ssl_client@1.37.0-r31"
             }
           ]
-        },
-        {
-          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
-          "subcomponents": [
-            {
-              "@id": "pkg:apk/alpine/busybox@1.37.0-r31"
-            },
-            {
-              "@id": "pkg:apk/alpine/busybox-binsh@1.37.0-r31"
-            },
-            {
-              "@id": "pkg:apk/alpine/ssl_client@1.37.0-r31"
-            }
-          ]
         }
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "BusyBox HTTP daemon shows files outside its document root when none is set. The Trivy Operator and Trivy images run only their trivy-operator or trivy program and never start BusyBox's HTTP daemon. Fixed in busybox 1.37.0-r32, not yet in a Trivy Operator release; Trivy 0.77.0 likely has it, and pinning it makes the trivy entry stop matching."
+      "impact_statement": "BusyBox HTTP daemon shows files outside its document root when none is set. The Trivy Operator image runs only its trivy-operator program and never starts BusyBox's HTTP daemon. Fixed in busybox 1.37.0-r32, not yet in a Trivy Operator release."
     },
     {
       "vulnerability": {
@@ -536,17 +459,17 @@
           "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
           "subcomponents": [
             {
-              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r2"
             },
             {
-              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
+              "@id": "pkg:apk/alpine/libssl3@3.5.9-r2"
             }
           ]
         }
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "OpenSSL crash through unbounded QUIC frame queueing. The Trivy Operator and Trivy images run only their trivy-operator or trivy program, Go programs that use Go's own TLS, not OpenSSL, and make no QUIC connections. Fixed in OpenSSL 3.5.10-r0, not yet in a Trivy Operator release; Trivy 0.77.0 likely has it, and pinning it makes the trivy entry stop matching."
+      "impact_statement": "OpenSSL crash through unbounded QUIC frame queueing. The Trivy Operator and Trivy images run only their trivy-operator or trivy program, Go programs that use Go's own TLS, not OpenSSL, and make no QUIC connections. Fixed in OpenSSL 3.5.10-r0, not yet in a Trivy Operator or Trivy release."
     },
     {
       "vulnerability": {
@@ -563,22 +486,11 @@
               "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
             }
           ]
-        },
-        {
-          "@id": "pkg:oci/trivy?repository_url=mirror.gcr.io/aquasec/trivy",
-          "subcomponents": [
-            {
-              "@id": "pkg:apk/alpine/libcrypto3@3.5.9-r0"
-            },
-            {
-              "@id": "pkg:apk/alpine/libssl3@3.5.9-r0"
-            }
-          ]
         }
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "OpenSSL memory leak in QUIC stream handling. The Trivy Operator and Trivy images run only their trivy-operator or trivy program, Go programs that use Go's own TLS, not OpenSSL, and make no QUIC connections. Fixed in OpenSSL 3.5.9-r2, not yet in a Trivy Operator release; Trivy 0.77.0 likely has it, and pinning it makes the trivy entry stop matching."
+      "impact_statement": "OpenSSL memory leak in QUIC stream handling. The Trivy Operator image runs only its trivy-operator program, a Go program that uses Go's own TLS, not OpenSSL, and makes no QUIC connections. Fixed in OpenSSL 3.5.9-r2, not yet in a Trivy Operator release."
     }
   ]
 }

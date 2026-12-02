@@ -27,9 +27,9 @@ trivyOperator:
     runAsUser: 0
 
 trivy:
-  # The chart pins Trivy 0.76.1. This patch release updates containerd, go-jose and x/net, which clears that version's high findings in the trivy program.
+  # The chart pins Trivy 0.76.1. Trivy 0.77.0 updates the trivy program's libraries and the image's Alpine packages, which clears the high findings in both; one OpenSSL finding remains, covered by a "not affected" statement in vex.openvex.json.
   image:
-    tag: 0.76.2
+    tag: 0.77.0
   # Each scan job starts on the node from the image it scans and reads its root folder, so no image is fetched from a registry. The web image's localhost:5001 address only works for the node, not from inside a pod. rootfs mode reads compiled programs and system packages, as the pipeline's image scan does; filesystem mode is for source folders and skips compiled programs.
   command: rootfs
   # Memory caps keep the local machine responsive.
