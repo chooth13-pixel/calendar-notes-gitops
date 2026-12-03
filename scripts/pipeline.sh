@@ -5,7 +5,7 @@
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, and main has not moved past it.
 #   Desired-state check: every app is pinned with its own registry fingerprint, and the real stack's apps (prod/), its observability stack (observability/) and the test stack (test/) all build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
-#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, including the images inside every chart, which Helm fills in from its observability/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. Lower findings are only shown. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. It needs Helm, Trivy and the internet.
+#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, including the images inside every chart, which Helm fills in from its observability/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Helm, Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
 #   Release set:         a release set tag records each app's version and this repo's next version, which passed together, and main moves forward to the commit. The folder then switches to main, and the test branch is deleted.
 #   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "Pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
@@ -241,14 +241,6 @@ list_images() {
   grep -v "^$registry/$app_prefix" <<< "$images" | sort -u > "$images_file"
   [ -s "$images_file" ] || { echo "No third-party images found in prod/ or observability/."; return 1; }
   cat "$images_file"
-}
-
-# show_findings: shows the unknown, low and medium findings in each third-party image. Findings never stop the run, but an image that can't be scanned does.
-show_findings() {
-  local image
-  while read -r image; do
-    "$trivy" image --scanners vuln --severity UNKNOWN,LOW,MEDIUM "$image" || return 1
-  done < "$images_file"
 }
 
 # check_findings: scans every third-party image for high and critical findings, skipping those on the allow list and those stated not affected, and fails when any image has one left.
@@ -548,7 +540,6 @@ third_party_scan() {
   local stage_name=$1
   step "$stage_name" "Check every chart has its files" check_charts
   step "$stage_name" "List the third-party images" list_images
-  step "$stage_name" "Scan the images, minor findings" show_findings
   step "$stage_name" "Scan the images, high and critical findings" check_findings
 }
 

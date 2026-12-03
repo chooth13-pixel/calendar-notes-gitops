@@ -202,7 +202,7 @@ Each app's image and test image are scanned in the app's own pipeline, so this s
 
 The stage first checks that the observability stack holds as many HelmReleases as `observability/` has `<name>-chart.yaml` files, and fails if not, so a chart added without its three files can't skip the scan. An image added to the real stack's files or to a chart later is picked up on its own. The sync agent's own images and the cluster's system images are installed outside the desired state, so they are not scanned here; the image scanner in the cluster covers them (see Image scanner).
 
-Each image is scanned twice. The first pass shows unknown, low and medium findings, and never stops the run. The second stops the run on high and critical findings, whether or not a fix exists, after every image has been scanned, so one run shows all of them. An image that can't be fetched or scanned stops the run too. The first scan downloads Trivy's list of known problems, so it takes longer.
+Each image is scanned once, for high and critical findings, whether or not a fix exists. The run stops on any such finding, after every image has been scanned, so one run shows all of them. Unknown, low and medium findings are not shown, so the output holds only what needs action; the image scanner in the cluster records them for running images (see Image scanner). An image that can't be fetched or scanned stops the run too. The first scan downloads Trivy's list of known problems, so it takes longer.
 
 A reviewed high or critical finding with no fixed image yet can be let through in one of two ways, depending on whether its risky code runs here.
 
