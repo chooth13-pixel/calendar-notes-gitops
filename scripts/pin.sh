@@ -2,12 +2,14 @@
 #
 # Pins a new version of an app as a test version. An app's pipeline calls it after it pushes its images, so only this repo writes its own desired state. It serves every app: the app's name gives its image, test branch and commit. Steps run in order, and a failing step stops the pin.
 #
-#   Ready:   this folder has a main branch, no uncommitted changes, and no test/<app>-<version> branch yet.
-#   Branch:  makes test/<app>-<version> from main, and switches this folder to it.
+#   Ready:   this repo has no test/<app>-<version> branch yet. main-check.sh then says whether this folder can run the pipeline: a main branch, and no uncommitted changes.
+#   Branch:  makes test/<app>-<version> from main. When this folder is clean, the branch is made here, and the folder switches to it. When it has uncommitted changes, the branch is made in a temporary worktree outside it instead, so this folder's files and branch stay as they are.
 #   Pin:     sets the app's image, calendar-notes-<app>, in base/kustomization.yaml to the version and its registry fingerprint, with "kustomize edit set image", so every stack runs exactly that build. Other apps' images stay as they are.
-#   Commit:  commits it as "Pin <app> version <version>", with the image lines in the message, which image cleanup reads. The commit starts this repo's pipeline through its git hooks, and waits for it. The pipeline's result does not change this script's result.
-#   Undo:    when the branch, pin or commit step fails, the folder goes back to the branch it was on, and the test branch is deleted, so nothing is left behind.
+#   Commit:  commits it as "Pin <app> version <version>", with the image lines in the message, which image cleanup reads. Git hooks are off for this commit, because this script starts the pipeline itself.
+#   Run:     in a clean folder, it starts this repo's pipeline on the test branch, the same way the git hooks do, and waits for it. The pipeline's result does not change this script's result. In a folder with uncommitted changes, it starts no run: the pin is made, but its pipeline is blocked until the folder is clean, and it ends with 2.
+#   Undo:    when the branch, pin or commit step fails, the folder goes back to the branch it was on, the worktree is removed, and the test branch is deleted, so nothing is left behind.
 #
+# It ends with 0 when the pin is made and its pipeline ran, 2 when the pin is made but its pipeline is blocked, and 1 when no pin is made.
 # Use it as: ./scripts/pin.sh <app> <version> <fingerprint> "<image lines>"
 # It needs git and kustomize v5 or later. KUSTOMIZE, or pipeline.kustomize in this copy's git config, can name a copy that is not on the PATH.
 # Its script conventions are in SCRIPTS.md.
@@ -59,20 +61,6 @@ check_args() {
 
 ## Ready
 
-# has_main: fails when this repo has no main branch.
-has_main() {
-  git rev-parse --verify --quiet refs/heads/main > /dev/null && return 0
-  echo "This repo has no main branch."
-  return 1
-}
-
-# is_clean: fails when this folder has uncommitted changes, because the test version is written in it.
-is_clean() {
-  [ -z "$(git status --porcelain)" ] && return 0
-  echo "This folder has uncommitted changes. Commit or remove them first."
-  return 1
-}
-
 # branch_free: fails when the test branch already exists.
 # Use it as: branch_free "<test branch>"
 branch_free() {
@@ -80,13 +68,6 @@ branch_free() {
   ! git rev-parse --verify --quiet "refs/heads/$test_branch" > /dev/null && return 0
   echo "This repo already has a branch named $test_branch."
   return 1
-}
-
-# ready: succeeds when this folder can take the test branch.
-# Use it as: ready "<test branch>"
-ready() {
-  local test_branch=$1
-  has_main && is_clean && branch_free "$test_branch"
 }
 
 ## Pin
@@ -99,23 +80,41 @@ pin_image() {
   (cd base && "$kustomize" edit set image "$app_image_prefix$app:$version@$fingerprint")
 }
 
-# commit_pin: commits the pin, with the image lines as the message's body. The commit starts this repo's pipeline through its git hooks.
+# commit_pin: commits the pin, with the image lines as the message's body. Git hooks are off for it ("-c core.hooksPath=/dev/null"), because this script starts the pipeline itself, or leaves it blocked.
 # "git diff --quiet" succeeds when nothing changed, which means main already pins this version and fingerprint.
 # Use it as: commit_pin "<app>" "<version>" "<image lines>"
 commit_pin() {
   local app=$1 version=$2 note=$3
   git diff --quiet && echo "main already pins $app version $version with this fingerprint." && return 1
-  git commit --quiet --all --message "Pin $app version $version" --message "$note"
+  git -c core.hooksPath=/dev/null commit --quiet --all --message "Pin $app version $version" --message "$note"
 }
 
-# write_pin: makes the test branch from main, pins the version on it, and commits it.
+# pin_files: pins the version in the folder it runs in, and commits it.
+# Use it as: pin_files "<app>" "<version>" "<fingerprint>" "<image lines>"
+pin_files() {
+  local app=$1 version=$2 fingerprint=$3 note=$4
+  pin_image "$app" "$version" "$fingerprint" && commit_pin "$app" "$version" "$note"
+}
+
+# write_pin: makes the test branch from main in this folder, switches to it, then pins and commits on it.
 # Use it as: write_pin "<test branch>" "<app>" "<version>" "<fingerprint>" "<image lines>"
 write_pin() {
   local test_branch=$1 app=$2 version=$3 fingerprint=$4 note=$5
-  git switch --quiet -c "$test_branch" main && pin_image "$app" "$version" "$fingerprint" && commit_pin "$app" "$version" "$note"
+  git switch --quiet -c "$test_branch" main && pin_files "$app" "$version" "$fingerprint" "$note"
 }
 
-# undo_pin: leaves nothing behind after a failed pin: the folder goes back to the branch it was on, and the test branch is deleted. It always fails, because the version was not pinned.
+# write_aside: makes the test branch from main in a temporary worktree outside this folder, pins and commits there, then removes the worktree. This folder's files and branch stay as they are.
+# "( ... )" runs in a separate copy of the shell, so the "cd" into the worktree leaves this script's folder unchanged.
+# Use it as: write_aside "<test branch>" "<app>" "<version>" "<fingerprint>" "<image lines>"
+write_aside() {
+  local test_branch=$1 app=$2 version=$3 fingerprint=$4 note=$5 dir result
+  dir=$(mktemp -d) && git worktree add --quiet -b "$test_branch" "$dir" main || return 1
+  (cd "$dir" && pin_files "$app" "$version" "$fingerprint" "$note") && result=0 || result=1
+  git worktree remove --force "$dir"
+  return "$result"
+}
+
+# undo_pin: leaves nothing behind after a failed pin: the folder goes back to the branch it was on when it had switched, and the test branch is deleted. A worktree is already removed by write_aside. It always fails, because the version was not pinned.
 # "git checkout --force -" goes back to the branch the folder was on before, and throws away the half-written change. It runs only when the folder reached the test branch.
 # Use it as: undo_pin "<test branch>"
 undo_pin() {
@@ -126,13 +125,37 @@ undo_pin() {
   return 1
 }
 
-# pin_app: pins the app's version on its own test branch, or undoes the attempt when it fails.
-# Use it as: pin_app "<app>" "<version>" "<fingerprint>" "<image lines>"
-pin_app() {
-  local app=$1 version=$2 fingerprint=$3 note=$4 test_branch="test/$1-$2"
-  check_args "$app" "$version" "$fingerprint" "$note" && ready "$test_branch" || return 1
+# start_run: starts this repo's pipeline on the test branch this folder is on, through the same script the git hooks use, which takes the pipeline's settings from this copy's git config, and waits for it. Its result does not change this script's result.
+start_run() {
+  ./.githooks/start-pipeline
+  return 0
+}
+
+# pin_here: pins the version in this folder, which is clean, then starts the pipeline.
+# Use it as: pin_here "<test branch>" "<app>" "<version>" "<fingerprint>" "<image lines>"
+pin_here() {
+  local test_branch=$1 app=$2 version=$3 fingerprint=$4 note=$5
   write_pin "$test_branch" "$app" "$version" "$fingerprint" "$note" || undo_pin "$test_branch" || return 1
   echo "Pinned: branch $test_branch, $app version $version at $fingerprint."
+  start_run
+}
+
+# pin_aside: pins the version through a worktree, because this folder can't run the pipeline now, and starts no run. It ends with 2: the pin is made, but its pipeline is blocked.
+# Use it as: pin_aside "<test branch>" "<app>" "<version>" "<fingerprint>" "<image lines>" "<reason>"
+pin_aside() {
+  local test_branch=$1 app=$2 version=$3 fingerprint=$4 note=$5 reason=$6
+  write_aside "$test_branch" "$app" "$version" "$fingerprint" "$note" || undo_pin "$test_branch" || return 1
+  echo "Pinned: branch $test_branch, $app version $version at $fingerprint. Its pipeline is blocked: $reason Once this folder is clean, start it with: git switch $test_branch && .githooks/start-pipeline"
+  return 2
+}
+
+# pin_app: pins the app's version on its own test branch, then runs its pipeline when this folder is clean, or leaves it blocked when not.
+# Use it as: pin_app "<app>" "<version>" "<fingerprint>" "<image lines>"
+pin_app() {
+  local app=$1 version=$2 fingerprint=$3 note=$4 test_branch="test/$1-$2" reason
+  check_args "$app" "$version" "$fingerprint" "$note" && branch_free "$test_branch" || return 1
+  reason=$(./scripts/main-check.sh) || { pin_aside "$test_branch" "$app" "$version" "$fingerprint" "$note" "$reason"; return; }
+  pin_here "$test_branch" "$app" "$version" "$fingerprint" "$note"
 }
 
 #################

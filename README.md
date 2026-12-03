@@ -120,9 +120,11 @@ KUSTOMIZE=<tools-dir>/kustomize ./scripts/pin.sh <app> <version> <fingerprint> "
 ```
 
 - It needs git and the standalone [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/) v5 or later, because `kubectl kustomize` can't edit. `KUSTOMIZE` names a copy that is not on the PATH; a run started by an app's pipeline takes it from this copy's own git config when it is not set, so set it once with `git config pipeline.kustomize <tools-dir>/kustomize`.
-- It refuses when this folder has no `main`, has uncommitted changes, or already has the `test/<app>-<version>` branch, when the app's name is not lowercase letters, digits and dashes, and when the fingerprint is not `sha256:` with 64 hex characters.
-- It makes `test/<app>-<version>` from `main`, sets the image with `kustomize edit set image localhost:5001/calendar-notes-<app>:<version>@<fingerprint>`, which writes that app's `newTag:` and `digest:` and leaves other apps alone, and commits `Pin <app> version <version>` with the image lines, which image cleanup reads: one for the image and one for the test image, each starting with a label built from the app's name, such as `Web image:` and `Web e2e image:`, followed by either `<fingerprint> (for cleanup purpose)` for a new image or `Existing image reused (no cleanup needed)`. The commit starts the pipeline (see Starting on a test branch).
-- If a step fails before the commit, the folder goes back to the branch it was on and the test branch is deleted.
+- It refuses when it already has the `test/<app>-<version>` branch, when the app's name is not lowercase letters, digits and dashes, and when the fingerprint is not `sha256:` with 64 hex characters.
+- It makes `test/<app>-<version>` from `main`, sets the image with `kustomize edit set image localhost:5001/calendar-notes-<app>:<version>@<fingerprint>`, which writes that app's `newTag:` and `digest:` and leaves other apps alone, and commits `Pin <app> version <version>` with the image lines, which image cleanup reads: one for the image and one for the test image, each starting with a label built from the app's name, such as `Web image:` and `Web e2e image:`, followed by either `<fingerprint> (for cleanup purpose)` for a new image or `Existing image reused (no cleanup needed)`. Git hooks are off for that commit, because `pin.sh` starts the pipeline itself.
+- It first runs `main-check.sh`, which checks that this folder has a `main` branch and no uncommitted changes, and changes nothing. When the folder passes, `pin.sh` makes the test branch here, switches to it, commits, and starts the pipeline through `.githooks/start-pipeline`, the same way the hooks do, then waits for it. It ends with 0 whatever the run's result.
+- When the folder has uncommitted changes, `pin.sh` makes the test branch in a temporary worktree outside it, commits there and removes the worktree, so this folder's files and branch are untouched. It starts no run, prints why the pipeline is blocked and the command to start it, and ends with 2. Once this folder is clean, start the waiting run with `git switch test/<app>-<version>` and `.githooks/start-pipeline`.
+- If a step fails before the commit, the folder goes back to the branch it was on, the worktree is removed, and the test branch is deleted. It then ends with 1.
 
 Ask the registry for a version's fingerprint:
 ```sh
@@ -142,6 +144,25 @@ PIPELINE_KUBECONFIG=<key-file> ./scripts/pipeline.sh
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
 
+```mermaid
+flowchart TD
+  pin["An app's pipeline pins a new version through pin.sh"] -- "folder clean: pin.sh starts the run" --> check
+  pin -- "folder has uncommitted changes" --> waiting(["Test branch waits, its run blocked"])
+  waiting -. "by hand, once the folder is clean" .-> check
+  config["A finished config change from dev, by hand"] --> start(["Commit, merge or rebase on a test/* branch"])
+  start --> check{"Branch check"}
+  check -- "another run going, other branch, uncommitted file, or main moved past it" --> refused(["Refused: nothing else runs"])
+  check -- "ok" --> desired["Desired-state check"]
+  desired --> scan["Third-party image scan"]
+  scan --> integration["Integration run: each app's end-to-end tests in a fresh test stack"]
+  integration --> release["Release set: record it, move main forward, delete the test branch"]
+  release --> cleanup["Image cleanup"]
+  cleanup --> passed(["Passed: the folder is on main"])
+  desired & scan & integration & release -- "fails" --> cleanupFailed["Image cleanup"]
+  cleanupFailed --> failed(["Failed: the branch is kept, main stays put"])
+  passed -. "by hand" .-> promote["Promote the release set (see Promotion)"]
+```
+
 Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has six stages:
 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
@@ -160,7 +181,7 @@ A run's output shows only in the terminal that started it, and is not kept once 
 #### Script tests
 `./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh` and `pin.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./scripts/script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`scripts/tests/pipeline-run.bats`, `scripts/tests/promote-run.bats` and `scripts/tests/pin-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize`, `helm` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, and removes nothing when the tests pass. The pin tests check the test branch, the commit and the kustomize call, and that a refused or failed pin leaves nothing behind. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
+- **Behavioral tests** (`scripts/tests/pipeline-run.bats`, `scripts/tests/promote-run.bats`, `scripts/tests/pin-run.bats` and `scripts/tests/main-check-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize`, `helm` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets. The mock `helm` fills in each chart with one third-party image, so the image scan has one to scan, the mock `kubectl` builds the real stack as one HelmRelease, to match the one chart the throwaway repo holds, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, and removes nothing when the tests pass. The pin tests check the test branch, the commit and the kustomize call, that a clean folder starts the pipeline on the test branch, that a folder with uncommitted changes gets the pin through a worktree with its pipeline blocked and its own files untouched, and that a refused or failed pin leaves nothing behind. The main-check tests check that a clean folder passes and one with uncommitted changes is refused. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
 
 The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -219,7 +240,7 @@ References: https://trivy.dev/latest/docs/supply-chain/vex/file/ and https://tri
 Reference: https://trivy.dev/latest/docs/configuration/filtering/
 
 #### Starting on a test branch
-Git hooks in `.githooks/` start the pipeline on their own whenever a test branch changes: a commit, a merge (fast-forward or not) or a rebase. The command waits for the run and shows its output. A change on any other branch starts nothing. A commit on `main`, including a merge commit, is refused, because `main` only moves when a run passes. Switch the hooks on once in each copy of the repo:
+Git hooks in `.githooks/` start the pipeline on their own whenever a test branch changes: a commit, a merge (fast-forward or not) or a rebase. A pin made by `pin.sh` is the one exception: its commit skips the hooks, and `pin.sh` starts the run itself, or leaves it blocked. The command waits for the run and shows its output. A change on any other branch starts nothing. A commit on `main`, including a merge commit, is refused, because `main` only moves when a run passes. Switch the hooks on once in each copy of the repo:
 ```sh
 git config core.hooksPath .githooks
 ```
@@ -242,7 +263,7 @@ A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is 
 #### Test branches
 Every change reaches `main` through a test branch, named `test/<name>`:
 
-- **Test version:** each app's pipeline, such as `calendar-notes-web`'s, makes a `test/<app>-<version>` branch for each new version through `pin.sh`, in this repo's folder, and its commit starts a run. `pin.sh` refuses one while this folder has uncommitted changes.
+- **Test version:** each app's pipeline, such as `calendar-notes-web`'s, makes a `test/<app>-<version>` branch for each new version through `pin.sh`, which starts its run when this folder is clean. While this folder has uncommitted changes, the branch is made through a worktree and its run waits, to be started by hand (see Pinning an app version).
 - **Config change:** when the work is ready, make a `test/config-<name>` branch from it. Each commit on it starts a run.
 
 `main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and `main` matches the newest release set. A change is tested with the versions on `main`.

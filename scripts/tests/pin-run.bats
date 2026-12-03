@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pin.sh: each test runs the script in a throwaway gitops repo, with a mock kustomize. They check that a pin lands on its own test branch with the right commit, and that a pin that can't be made leaves nothing behind. The layout follows TESTS.md.
+# Behavioral tests for pin.sh: each test runs the script in a throwaway gitops repo, with a mock kustomize and a mock .githooks/start-pipeline. They check that a pin lands on its own test branch with the right commit, that it starts the pipeline in a clean folder and leaves it blocked in a folder with uncommitted changes, and that a pin that can't be made leaves nothing behind. The layout follows TESTS.md.
 
 load helpers
 
@@ -29,14 +29,56 @@ setup() {
   assert_success
 }
 
+# Feature: Starting the pipeline
+
+# GIVEN a clean folder on main
+# WHEN pin.sh pins web 0.2.1
+# THEN it starts the pipeline on test/web-0.2.1
+# AND it passes
+@test "given a clean folder on main, when pin.sh pins web 0.2.1, then it starts the pipeline on test/web-0.2.1 and it passes" {
+  # Arrange: the shared setup leaves the folder clean on main.
+
+  # Act
+  run "$GITOPS/scripts/pin.sh" web 0.2.1 "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Web image: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (for cleanup purpose)"
+
+  # Assert
+  assert_success
+  run grep --fixed-strings --line-regexp "start-pipeline on test/web-0.2.1" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN the folder has an uncommitted change on main
+# WHEN pin.sh pins web 0.2.1
+# THEN it ends with 2, saying its pipeline is blocked
+# AND test/web-0.2.1 has the commit "Pin web version 0.2.1"
+# AND the folder is still on main with its uncommitted change
+# AND no pipeline is started
+# AND no worktree is left
+@test "given the folder has an uncommitted change on main, when pin.sh pins web 0.2.1, then it ends with 2, saying its pipeline is blocked and test/web-0.2.1 has the commit \"Pin web version 0.2.1\" and the folder is still on main with its uncommitted change and no pipeline is started and no worktree is left" {
+  # Arrange
+  echo "change" > "$GITOPS/unfinished.txt"
+
+  # Act
+  run "$GITOPS/scripts/pin.sh" web 0.2.1 "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Web image: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (for cleanup purpose)"
+
+  # Assert
+  assert_equal "$status" 2
+  assert_output --partial "Its pipeline is blocked: calendar-notes-gitops has uncommitted changes."
+  assert_equal "$(git -C "$GITOPS" log -1 --format=%s test/web-0.2.1)" "Pin web version 0.2.1"
+  assert_equal "$(git -C "$GITOPS" branch --show-current)" "main"
+  assert_equal "$(cat "$GITOPS/unfinished.txt")" "change"
+  run grep --fixed-strings "start-pipeline" "$FAKE_LOG"
+  assert_failure
+  assert_equal "$(git -C "$GITOPS" worktree list | wc -l)" 1
+}
+
 # Feature: Leaving nothing behind
 
 # refused_pin is the shared test body, registered below once per case with bats_test_function, which gives each case its own name in the results.
-# Use it as: refused_pin <uncommitted change: yes or no> "<fingerprint>"
+# Use it as: refused_pin "<fingerprint>"
 refused_pin() {
-  local change=$1 fingerprint=$2
-  # Arrange
-  if [ "$change" = yes ]; then echo "change" > "$GITOPS/unfinished.txt"; fi
+  local fingerprint=$1
+  # Arrange: the shared setup leaves the folder clean on main.
 
   # Act
   run "$GITOPS/scripts/pin.sh" web 0.2.1 "$fingerprint" "Web image: $fingerprint (for cleanup purpose)"
@@ -47,17 +89,11 @@ refused_pin() {
   assert_failure
 }
 
-# GIVEN the folder has an uncommitted change
-# WHEN pin.sh pins web 0.2.1
-# THEN it fails
-# AND no test/web-0.2.1 branch is made
-bats_test_function --description "given the folder has an uncommitted change, when pin.sh pins web 0.2.1, then it fails and no test/web-0.2.1 branch is made" -- refused_pin yes "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-
 # GIVEN a fingerprint that is not a full sha256
 # WHEN pin.sh pins web 0.2.1
 # THEN it fails
 # AND no test/web-0.2.1 branch is made
-bats_test_function --description "given a fingerprint that is not a full sha256, when pin.sh pins web 0.2.1, then it fails and no test/web-0.2.1 branch is made" -- refused_pin no "sha256:abc"
+bats_test_function --description "given a fingerprint that is not a full sha256, when pin.sh pins web 0.2.1, then it fails and no test/web-0.2.1 branch is made" -- refused_pin "sha256:abc"
 
 # GIVEN main pins web 0.1.0
 # WHEN pin.sh pins web 0.2.1
