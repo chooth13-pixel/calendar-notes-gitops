@@ -18,7 +18,6 @@
 ### Pin definitions
 ######################
 
-# (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
 # Move to the repo folder, one up from the folder this script lives in, so it works from any folder.

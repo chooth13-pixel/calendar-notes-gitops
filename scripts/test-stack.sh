@@ -14,7 +14,6 @@
 # It uses the pipelines' own login, which can only reach the test namespace (set up by calendar-notes-infra).
 # The test namespace itself stays; only the stack inside it (test/) is created and wiped.
 
-# (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
 # Move to the repo folder, one up from the folder this script lives in, so "test" always means this repo's test/ folder.
@@ -23,8 +22,7 @@ cd "$(dirname "$0")/.."
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
 
-# The pipelines' key file, made by calendar-notes-infra. There is no fallback to the default login,
-# because that login can change the real stack.
+# The pipelines' key file, made by calendar-notes-infra. There is no fallback to the default login, because that login can change the real stack.
 if [ -z "${PIPELINE_KUBECONFIG:-}" ]; then
   echo "PIPELINE_KUBECONFIG is not set. Name the pipelines' key file in it (made by calendar-notes-infra; see README, Pipeline)." >&2
   exit 2
@@ -74,7 +72,6 @@ wipe_stack() {
 }
 
 # run_in_stack: creates the test stack, then runs the command in it.
-# "$@" is the command and its arguments, each kept as one word.
 # Use it as: run_in_stack <command> <arguments>
 run_in_stack() {
   echo "--- Create the test stack"
@@ -84,15 +81,13 @@ run_in_stack() {
   "$@"
 }
 
-# "$#" is the number of arguments the script was given. With none, there is no command to run,
-# and running nothing would count as a pass, so the script stops here instead.
+# With no command, running nothing would count as a pass, so the script stops here instead.
 if [ $# -eq 0 ]; then
   echo "Use it as: PIPELINE_KUBECONFIG=<key-file> $0 <command> <arguments>" >&2
   exit 2
 fi
 
 wipe_stack || exit 3
-# "trap ... EXIT" runs the wipe whenever this script ends, however it ends.
 # The script then ends with the command's own result.
 trap wipe_stack EXIT
 # "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own. The wipe still runs, because the script ends through EXIT.

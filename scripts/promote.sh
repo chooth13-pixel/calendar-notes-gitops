@@ -2,8 +2,7 @@
 #
 # Promotes a release set: it becomes the desired state that the sync agent follows, and so what runs in the real stack. Steps run in order, and a failing step stops the promotion.
 #
-#   Release set:   the release set named as the argument, such as release/0.2.1, from 0.2 on. Sets from before 0.2 are retired, and a set marked rejected by a rejected/<version> tag is refused.
-#                  Run it from main, so the newest copy of this script, with all its checks, promotes any release set. The folder never moves.
+#   Release set:   the release set named as the argument, such as release/0.2.1, from 0.2 on. Sets from before 0.2 are retired, and a set marked rejected by a rejected/<version> tag is refused. Run it from main, so the newest copy of this script, with all its checks, promotes any release set. The folder never moves.
 #   What's live:   the commit the real stack last applied, named by its release set. The local "promoted" git tag should be on the same commit.
 #   Confirm:       shows the release set running now and the one to promote, with their versions, and asks y/N.
 #   Sign and push: moves the local "promoted" git tag to the release set as a signed tag, and pushes only that tag to GitHub, where the sync agent follows it.
@@ -16,7 +15,6 @@
 ### Promotion definitions
 #########################
 
-# (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
 # Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
@@ -118,7 +116,7 @@ set_versions() {
 ## What's live
 
 # applied_commit: prints the commit the sync agent last applied to the real stack, or nothing when it has applied nothing yet.
-# The cluster names it as promoted@sha1:<commit>, and "${revision##*sha1:}" keeps the part after "sha1:".
+# The cluster names it as promoted@sha1:<commit>.
 applied_commit() {
   local revision
   revision=$("$kubectl" --context "$context" -n flux-system get kustomization "$flux_apply" -o jsonpath='{.status.lastAppliedRevision}')

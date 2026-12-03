@@ -2,21 +2,13 @@
 #
 # The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
-#   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>),
-#                        everything is committed, and main has not moved past it.
-#   Desired-state check: every app is pinned with its own registry fingerprint, and the real stack's apps (prod/), its observability stack (observability/) and the test stack (test/) all build.
-#                        base/ is built as part of both. It needs no cluster.
+#   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, and main has not moved past it.
+#   Desired-state check: every app is pinned with its own registry fingerprint, and the real stack's apps (prod/), its observability stack (observability/) and the test stack (test/) all build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
-#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems,
-#                        including the images inside every chart, which Helm fills in from its observability/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. Lower findings are only shown.
-#                        High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. It needs Helm, Trivy and the internet.
-#   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app,
-#                        which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
-#   Release set:         a release set tag records each app's version and this repo's next version,
-#                        which passed together, and main moves forward to the commit. The folder then switches to main, and the test branch is deleted.
-#   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "Pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays.
-#                        It runs after every run that held the lock: pass, fail or Ctrl-C.
-#                        It needs curl and Docker only when it removes an image.
+#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, including the images inside every chart, which Helm fills in from its observability/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. Lower findings are only shown. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. It needs Helm, Trivy and the internet.
+#   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
+#   Release set:         a release set tag records each app's version and this repo's next version, which passed together, and main moves forward to the commit. The folder then switches to main, and the test branch is deleted.
+#   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "Pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
 # Its script conventions are in SCRIPTS.md.
 
@@ -24,14 +16,11 @@
 ### Pipeline definitions
 ########################
 
-# (-u) treat an unset variable as an error, and (-o pipefail) treat a chain of commands joined by "|" fail when any command in it fails.
 set -uo pipefail
 
 # Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
 cd "$(dirname "$0")/.."
 
-# Remember when the run started. SECONDS is bash's built-in timer.
-# "readonly" makes bash refuse any later change to the value.
 readonly run_start=$SECONDS
 
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
@@ -98,10 +87,8 @@ step_header() {
 # Use it as: step "<stage name>" "<step name>" <command> <arguments>
 step() {
   local stage_name=$1 step_name=$2
-  # Drop the two names from the arguments, so only the command is left.
   shift 2
   step_header "$step_name"
-  # Run the command, and end the run when it fails.
   "$@" || fail_run "$stage_name" "$step_name"
 }
 
@@ -146,7 +133,6 @@ check_committed() {
 }
 
 # check_up_to_date: fails when main has moved past this branch, because the two changes were never tested together.
-# "git merge-base --is-ancestor main HEAD" succeeds when main is part of this branch's history.
 check_up_to_date() {
   git merge-base --is-ancestor main HEAD && return 0
   echo "main has moved since this branch began. Bring the branch up to date with main, which starts a fresh run."
@@ -277,7 +263,6 @@ check_findings() {
 ## Integration run
 
 # check_setting: fails, with a message, when the named setting is empty.
-# "${!name}" is the value of the variable whose name is in "name".
 # Use it as: check_setting <name>
 check_setting() {
   local name=$1
@@ -308,8 +293,7 @@ run_tests() {
 }
 
 # run_tests_marked: runs one app's tests, and marks that app's version as failed when the tests themselves fail.
-# test-stack.sh ends with 1 when the tests fail, and with 3 when the test stack could not be made,
-# so a stopped cluster or a Ctrl-C never marks a version. Docker's own errors, such as a missing test image, end with 125 or more, so they never mark one either.
+# test-stack.sh ends with 1 when the tests fail, and with 3 when the test stack could not be made, so a stopped cluster or a Ctrl-C never marks a version. Docker's own errors, such as a missing test image, end with 125 or more, so they never mark one either.
 # Use it as: run_tests_marked "<app>" "<version>"
 run_tests_marked() {
   local app=$1 version=$2 result
@@ -344,17 +328,16 @@ version_base() {
 # Use it as: newest_release_tag "<major.minor>"
 newest_release_tag() {
   local base=$1
-  # Newest version first. The grep keeps only plain release set tags, and "head" keeps the first one.
   git tag --list "release/$base.*" --sort=-version:refname | grep -E '^release/[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1
 }
 
 # next_patch: prints the patch number that comes after a tag, or 0 when there is no tag.
-# "${tag##*.}" is the part after the last dot: the patch number.
 # Use it as: next_patch "<tag>"
 next_patch() {
   local tag=$1
   [ -z "$tag" ] && { echo 0; return 0; }
-  echo $((${tag##*.} + 1))
+  local last_patch=${tag##*.}
+  echo $((last_patch + 1))
 }
 
 # next_version: prints this run's version: major.minor from VERSION, and the patch after the newest release set.
@@ -459,12 +442,11 @@ image_stays_reason() {
 }
 
 # line_fingerprint: prints the fingerprint on a new image's line, the first word after "<label>: ".
-# "${line#"$label: "}" removes "<label>: " from the start, and "%% *" drops everything from the first space on, such as "(for cleanup purpose)".
 # Use it as: line_fingerprint "<image line>" "<label>"
 line_fingerprint() {
-  local line=$1 label=$2 rest
-  rest=${line#"$label: "}
-  echo "${rest%% *}"
+  local line=$1 label=$2 after_label
+  after_label=${line#"$label: "}
+  echo "${after_label%% *}"
 }
 
 # keep_or_mark: says why one image of the failed version stays, or adds its repository and fingerprint to the removal file.
@@ -601,8 +583,6 @@ image_cleanup() {
 ### Pipeline execution
 ######################
 
-# "trap ... EXIT" runs clean_up whenever the pipeline ends: pass, fail or Ctrl-C.
-# On a failed or stopped run, clean_up also runs image cleanup.
 trap clean_up EXIT
 # "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C. Without it, bash only stops when that command was killed by the signal, and a tool that catches Ctrl-C and exits with an error, such as Trivy, would let the run carry on, as in the scan loop, which goes on to the next image. clean_up still runs, because the run ends through EXIT.
 trap 'exit 130' INT

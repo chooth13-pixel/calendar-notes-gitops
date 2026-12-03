@@ -12,13 +12,11 @@ tests="scripts/tests"
 bats="$tests/bats/bin/bats"
 helpers=("$tests/test_helper/bats-support/load.bash" "$tests/test_helper/bats-assert/load.bash")
 
-# "-x" is true when bats is there and can run, and "-f" when a helper file is there.
 if ! [ -x "$bats" ] || ! [ -f "${helpers[0]}" ] || ! [ -f "${helpers[1]}" ]; then
   echo "WARNING: the script tests were skipped, because bats is missing. Fetch it with \"git submodule update --init\" to turn them on." >&2
   exit 0
 fi
 
-# Options given by hand go straight to bats, with its full output.
 [ $# -eq 0 ] || exec "$bats" "$@" "$tests"
 
 result=0
