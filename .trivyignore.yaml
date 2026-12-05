@@ -2,24 +2,5 @@
 # Findings whose risky code never runs here are not listed here: they are "not affected" statements in vex.openvex.json, which have no end date and stop matching when the package version changes.
 # Each entry names the finding's ID, why it is accepted, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image (paths); for a system package, it is the package and its exact version (purls). The same ID elsewhere still stops the run.
 # Reviewed on 2026-11-25, 2026-11-26 and 2026-11-27.
-vulnerabilities:
-  - id: CVE-2026-78669
-    statement: HTTP/2 SETTINGS frame overload. Only something inside the cluster can reach kube-state-metrics' numbers page. Fixed in x/net 0.60.0 and Go 1.26.9, not yet in a released image.
-    paths:
-      - kube-state-metrics
-    expired_at: 2026-12-25
-  - id: CVE-2026-111943
-    statement: crypto/x509 man-in-the-middle through untrusted intermediate certificates. kube-state-metrics' only secure link is to the cluster's own API, inside the local cluster network. Fixed in Go 1.26.10, not yet in a released image.
-    paths:
-      - kube-state-metrics
-    expired_at: 2026-12-25
-  - id: CVE-2026-95839
-    statement: containerd daemon crash when its transfer service pulls an image manifest with a malformed digest. trivy-operator only includes containerd as a library and pulls no images in filesystem mode, so that path most likely never runs; the advisory does not cover library-only use. Fixed in containerd 2.4.2, not yet in a Trivy Operator release.
-    paths:
-      - usr/local/bin/trivy-operator
-    expired_at: 2026-12-25
-  - id: CVE-2026-78661
-    statement: x/net/html crash from crafted HTML, in Grafana's bundled Loki plugin, which runs because Loki is a data source. It only talks to the log store inside the cluster, which sends no HTML. Fixed in x/net 0.62.0, not yet in a Grafana release.
-    paths:
-      - usr/share/grafana/data/plugins-bundled/loki/gpx_grafana-loki-datasource_linux_amd64
-    expired_at: 2026-12-27
+# None of the images this repo names has an accepted finding today. The observability stack's images have their own allow list, in calendar-notes-platform.
+vulnerabilities: []

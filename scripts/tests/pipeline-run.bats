@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl, helm and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, and the image cleanup after failed end-to-end tests. The layout follows TESTS.md.
+# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, and the image cleanup after failed end-to-end tests. The layout follows TESTS.md.
 
 load helpers
 

@@ -6,7 +6,7 @@ bats_require_minimum_version 1.5.0
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
 
-# use_fakes: puts the mock tools in scripts/tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, helm, trivy and kustomize. Each call is written to a log file. The change ends with the test.
+# use_fakes: puts the mock tools in scripts/tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, trivy and kustomize. Each call is written to a log file. The change ends with the test.
 use_fakes() {
   export PATH="$BATS_TEST_DIRNAME/fakes:$PATH"
   export FAKE_LOG="$BATS_TEST_TMPDIR/calls.log"
@@ -20,7 +20,7 @@ isolate_git() {
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts, VERSION at 0.2, and small base/, prod/, observability/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. observability/ also gets a copy of the Prometheus chart's three files (source, HelmRelease and settings), which the image scan reads.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts, VERSION at 0.2, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
@@ -28,11 +28,9 @@ make_gitops_repo() {
   mkdir "$dir/scripts"
   cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$source/scripts/main-check.sh" "$dir/scripts/"
   echo "0.2" > "$dir/VERSION"
-  mkdir "$dir/base" "$dir/prod" "$dir/observability" "$dir/test"
+  mkdir "$dir/base" "$dir/prod" "$dir/test"
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
-  printf 'resources: []\n' > "$dir/observability/kustomization.yaml"
-  cp "$source/observability/metrics-chart.yaml" "$source/observability/metrics.yaml" "$source/observability/metrics-values.yaml" "$dir/observability/"
   mkdir "$dir/.githooks" && printf '#!/usr/bin/env bash\necho "start-pipeline on $(git branch --show-current)" >> "$FAKE_LOG"\n' > "$dir/.githooks/start-pipeline" && chmod +x "$dir/.githooks/start-pipeline"
   git -C "$dir" add --all && git -C "$dir" commit --quiet --message "Start"
 }

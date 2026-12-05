@@ -1,8 +1,0 @@
-# Where the sync agent finds the dashboards' chart: the Grafana community's Helm repository, which has the maintained Grafana chart. The chart and its pinned version are named in dashboards.yaml.
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
-metadata:
-  name: grafana-community
-spec:
-  interval: 1h
-  url: https://grafana-community.github.io/helm-charts

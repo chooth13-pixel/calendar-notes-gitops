@@ -1,8 +1,0 @@
-# Where the sync agent finds the image scanner's chart: Aqua Security's own Helm repository, which has the newest Trivy Operator charts. The chart and its pinned version are named in scanner.yaml.
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
-metadata:
-  name: aquasecurity
-spec:
-  interval: 1h
-  url: https://aquasecurity.github.io/helm-charts

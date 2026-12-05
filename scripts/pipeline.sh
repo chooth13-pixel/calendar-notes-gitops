@@ -3,9 +3,9 @@
 # The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, and main has not moved past it.
-#   Desired-state check: every app is pinned with its own registry fingerprint, and the real stack's apps (prod/), its observability stack (observability/) and the test stack (test/) all build. base/ is built as part of both. It needs no cluster.
+#   Desired-state check: every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
-#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, including the images inside every chart, which Helm fills in from its observability/<name>-chart.yaml, <name>.yaml and <name>-values.yaml. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Helm, Trivy and the internet.
+#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
 #   Release set:         a release set tag records each app's version and this repo's next version, which passed together, and main moves forward to the commit. The folder then switches to main, and the test branch is deleted.
 #   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "Pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
@@ -26,8 +26,7 @@ readonly run_start=$SECONDS
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
 
-# The helm and trivy to use. HELM and TRIVY can name other ones, such as copies that are not on the PATH.
-readonly helm="${HELM:-helm}"
+# The trivy to use. TRIVY can name another one, such as a copy that is not on the PATH.
 readonly trivy="${TRIVY:-trivy}"
 
 # The allow list of reviewed findings whose risky code runs here, and the "not affected" statements for findings whose risky code never runs here.
@@ -182,55 +181,10 @@ build_stack() {
 
 ## Third-party image scan
 
-# field_of: prints the first value of one field in a file, such as the url in a chart's source or the version in its HelmRelease. A field with no value on its line, such as "chart:" before its nested fields, is skipped.
-# Use it as: field_of <field> <file>
-field_of() {
-  local field=$1 file=$2
-  awk -v field="$field:" '$1 == field && $2 != "" { print $2; exit }' "$file"
-}
-
-# chart_names: prints the name of every chart in observability/, taken from its <name>-chart.yaml file. Each chart also has <name>.yaml, its HelmRelease, and <name>-values.yaml, its settings.
-chart_names() {
-  local source
-  for source in observability/*-chart.yaml; do [ -e "$source" ] && basename "$source" -chart.yaml; done
-}
-
-# chart_args: prints the chart and version arguments helm needs for one chart. An OCI source names the chart in its url and the version in its tag. A Helm repository holds many charts, so the HelmRelease names the chart and its version.
-# It extract the values from Flux's yaml format into Helm's command format
-# Use it as: chart_args <name>
-chart_args() {
-  local name=$1 url
-  url=$(field_of url "observability/$name-chart.yaml")
-  [[ "$url" == oci://* ]] && { echo "$url --version $(field_of tag "observability/$name-chart.yaml")"; return 0; }
-  echo "$(field_of chart "observability/$name.yaml") --repo $url --version $(field_of version "observability/$name.yaml")"
-}
-
-# render_chart: prints one chart filled in with its settings file, as the sync agent installs it. chart_args prints several arguments, so it is left unquoted on purpose.
-# Use it as: render_chart <name>
-render_chart() {
-  local name=$1
-  "$helm" template "$name" $(chart_args "$name") --namespace calendar-notes --values "observability/$name-values.yaml"
-}
-
-# render_charts: prints every chart in observability/ filled in, and fails when one can't be.
-render_charts() {
-  local name
-  for name in $(chart_names); do render_chart "$name" || return 1; done
-}
-
-# check_charts: fails when the observability stack holds a different number of HelmReleases than observability/ has <name>-chart.yaml files, because a chart without its three files would not be scanned.
-check_charts() {
-  local releases charts
-  releases=$("$kubectl" kustomize observability | grep -c '^kind: HelmRelease$')
-  charts=$(chart_names | wc -l)
-  [ "$releases" -eq "$charts" ] && { echo "$charts charts: $(chart_names | tr '\n' ' ')"; return 0; }
-  echo "observability/ has $releases HelmReleases but $charts charts. Give each chart its <name>-chart.yaml, <name>.yaml and <name>-values.yaml in observability/."; return 1
-}
-
-# image_lines: prints the image of every container the real stack names, from its own files and from every filled-in chart.
+# image_lines: prints the image of every container the real stack names.
 # The sed keeps only "image:" lines, and drops the dash, the quotes and the spaces around the name.
 image_lines() {
-  { "$kubectl" kustomize prod && "$kubectl" kustomize observability && render_charts; } | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
+  "$kubectl" kustomize prod | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
 }
 
 # list_images: writes every third-party image to the images file, once each and without the app images, which their own pipelines scan, then shows them.
@@ -239,7 +193,7 @@ list_images() {
   local images
   images=$(image_lines) || return 1
   grep -v "^$registry/$app_prefix" <<< "$images" | sort -u > "$images_file"
-  [ -s "$images_file" ] || { echo "No third-party images found in prod/ or observability/."; return 1; }
+  [ -s "$images_file" ] || { echo "No third-party images found in prod/."; return 1; }
   cat "$images_file"
 }
 
@@ -531,14 +485,12 @@ desired_state_check() {
   local stage_name=$1
   step "$stage_name" "Check every app is pinned with its fingerprint" check_pinned_fingerprints
   step "$stage_name" "Build the real stack" build_stack prod
-  step "$stage_name" "Build the observability stack" build_stack observability
   step "$stage_name" "Build the test stack" build_stack test
 }
 
 # Use it as: run_stage "<name>" third_party_scan
 third_party_scan() {
   local stage_name=$1
-  step "$stage_name" "Check every chart has its files" check_charts
   step "$stage_name" "List the third-party images" list_images
   step "$stage_name" "Scan the images, high and critical findings" check_findings
 }
