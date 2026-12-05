@@ -160,7 +160,7 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 - **Desired-state check:** every app is pinned with its own full registry fingerprint (a `digest: sha256:<64 hex characters>` line in its entry in `base/kustomization.yaml`), or the run stops and names each app without one; then the real stack's web app (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
 - **Third-party image scan:** every image the real stack names, other than the app images, is scanned with Trivy for known security problems, such as the log reader. See Third-party image scan below. It needs Trivy and the internet.
 - **Integration run:** every pinned app's end-to-end tests run, one app at a time, each in a fresh test stack through `test-stack.sh`, which always wipes it. They come from the app's test image, `localhost:5001/calendar-notes-<app>-e2e`, at the same version as the app's `newTag`, so the tests always match the app. Docker starts it on this machine, on the cluster's Docker network (`kind`), and passes it the test stack's address there (`http://calendar-notes-control-plane:30081`), because `localhost` inside a container is the container itself. Each test gets a fresh browser profile, so browser storage starts empty. It needs Docker. The first app whose tests fail stops the run.
-- **Release set:** a release set records this repo's next version with each app's version, and `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no version or release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
+- **Release set:** when the app differs from `main`, a release set records each app's version (see Versions and release sets). A pass that changes only the pipeline, the scripts or the docs records none. Either way `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
 - **Image cleanup:** removes the image and test image of each app version whose tests failed in this run from the local registry, unless a release set names it. Then it frees their disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
 
 Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock is removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
@@ -251,15 +251,18 @@ Every change reaches `main` through a test branch, named `test/<name>`:
 - **Test version:** each app's pipeline, such as `calendar-notes-web`'s, makes a `test/<app>-<version>` branch for each new version through `pin.sh`, which starts its run when this folder is clean. While this folder has uncommitted changes, the branch is made through a worktree and its run waits, to be started by hand (see Pinning an app version).
 - **Config change:** when the work is ready, make a `test/config-<name>` branch from it. Each commit on it starts a run.
 
-`main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and `main` matches the newest release set. A change is tested with the versions on `main`.
+`main` only moves when a run on a test branch passes, and only forward. So every commit on `main` has passed, and the app on `main` matches the newest release set; `main` can be ahead of it with pipeline, script or doc changes. A change is tested with the versions on `main`.
 
 #### Versions and release sets
-- **Version:** `VERSION` holds the major and minor number, such as `0.1`, which is changed by hand. Each passing run gets the next patch number, one higher than the newest release set. A version is never reused.
-- **Release set:** an annotated tag, `release/<major>.<minor>.<patch>`, on the commit that passed. Its name carries this repo's version, and its message names the `calendar-notes-gitops` version and each app's version that passed together, one `calendar-notes-<name>: <version>` line each. Older sets have the same lines, so every set reads the same way. It is the only record of the version.
+- **Release set:** an annotated tag on the commit that passed, recorded only when the app differs from `main`: a pinned app version, or the config in `base/`, `prod/` or `test/`. A change to anything else, such as the pipeline, the scripts or the docs, deploys nothing, so it records no release set. This repo has no version of its own.
+- **Name:** the pinned web version, such as `release/1.0.3`. An app config change with the same web version adds a config count, such as `release/1.0.3+config.2`, one higher than the highest one recorded for that web version. In semver, the part after `+` is a build label, which version order ignores, so release sets are ordered by when they were recorded. A name is never reused.
+- **Message:** each app's version that passed together, one `calendar-notes-<name>: <version>` line each. It is the only record of the versions.
+
+> **Note: older release sets.** Sets up to `release/0.2.55` were named after this repo's own version, which a `VERSION` file held, and their message has a `calendar-notes-gitops: <version>` line too. They read the same way otherwise.
 
 To list the release sets, newest first, with what each one holds:
 ```sh
-git tag --list 'release/*' --sort=-version:refname -n5
+git tag --list 'release/*' --sort=-creatordate -n5
 ```
 
 #### Promotion
@@ -270,7 +273,7 @@ git tag --list 'release/*' --sort=-version:refname -n5
 
 The newest release set is the first one this lists (see Versions and release sets above):
 ```sh
-git tag --list 'release/*' --sort=-version:refname
+git tag --list 'release/*' --sort=-creatordate
 ```
 
 To go back to an earlier release set, see Rollback below.
@@ -303,7 +306,7 @@ A rollback promotes an earlier release set again, and the sync agent applies it.
 1. Find the release set to go back to: the newest one below the live set in the list of release sets that isn't rejected. Release sets below `0.2` are retired, and rejected ones are skipped; `promote.sh` refuses both.
    ```sh
    git tag --points-at promoted
-   git tag --list 'release/*' --sort=-version:refname
+   git tag --list 'release/*' --sort=-creatordate
    git tag --list 'rejected/*' -n1
    ```
 2. Promote it by name, from `main`:

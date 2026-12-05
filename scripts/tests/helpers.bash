@@ -20,14 +20,13 @@ isolate_git() {
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts, VERSION at 0.2, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
   git init --quiet --initial-branch=main "$dir"
   mkdir "$dir/scripts"
   cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$source/scripts/main-check.sh" "$dir/scripts/"
-  echo "0.2" > "$dir/VERSION"
   mkdir "$dir/base" "$dir/prod" "$dir/test"
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
@@ -59,11 +58,18 @@ readonly pinned_fingerprint="sha256:ffffffffffffffffffffffffffffffffffffffffffff
 
 ## Values a test depends on, set in its Arrange section
 
-# set_release_set: tags the current commit of the throwaway gitops repo as a release set, with the same message the pipeline writes.
+# set_release_set: tags the current commit of the throwaway gitops repo as an older release set, from before sets were named after the web version: named after this repo's version, which its message names too.
 # Use it as: set_release_set "<gitops version>" "<web version>"
 set_release_set() {
   local version=$1 web_version=$2
   git -C "$GITOPS" tag -a "release/$version" -m "Release set $version" -m "calendar-notes-gitops: $version" -m "calendar-notes-web: $web_version"
+}
+
+# set_app_release_set: tags the current commit of the throwaway gitops repo as a release set, with the same message the pipeline writes: named after the web version, with a config count when there is one, such as 0.1.0+config.1.
+# Use it as: set_app_release_set "<name>" "<web version>"
+set_app_release_set() {
+  local name=$1 web_version=$2
+  git -C "$GITOPS" tag -a "release/$name" -m "Release set $name" -m "calendar-notes-web: $web_version"
 }
 
 # set_rejected: marks a release set of the throwaway gitops repo rejected, with the tag a person makes by hand: rejected/<version> on the same commit, with the reason as its message.
@@ -87,4 +93,22 @@ set_test_branch() {
 stub_e2e_result() {
   local code=$1
   export FAKE_E2E_RESULT="$code"
+}
+
+# set_config_branch: makes a test branch from main in the throwaway gitops repo, and commits a change to the real stack's config in prod/, as a person does for an app config change.
+# Use it as: set_config_branch "<name>"
+set_config_branch() {
+  local name=$1
+  git -C "$GITOPS" switch --quiet -c "test/config-$name" main
+  printf 'namePrefix: %s-\n' "$name" >> "$GITOPS/prod/kustomization.yaml"
+  git -C "$GITOPS" commit --quiet --all --message "Change the real stack's config: $name"
+}
+
+# set_pipeline_branch: makes a test branch from main in the throwaway gitops repo, and commits a change to a doc only, which deploys nothing.
+# Use it as: set_pipeline_branch "<name>"
+set_pipeline_branch() {
+  local name=$1
+  git -C "$GITOPS" switch --quiet -c "test/pipeline-$name" main
+  echo "$name" >> "$GITOPS/NOTES.md"
+  git -C "$GITOPS" add NOTES.md && git -C "$GITOPS" commit --quiet --message "Change a doc: $name"
 }

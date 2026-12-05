@@ -7,7 +7,7 @@
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
-#   Release set:         a release set tag records each app's version and this repo's next version, which passed together, and main moves forward to the commit. The folder then switches to main, and the test branch is deleted.
+#   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. Either way main moves forward to the commit, the folder switches to main, and the test branch is deleted.
 #   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "Pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
 # Its script conventions are in SCRIPTS.md.
@@ -59,9 +59,6 @@ readonly docker="${DOCKER:-docker}"
 
 # The branch this run checks. Only a test branch can run, and only a test branch moves main.
 readonly branch="$(git branch --show-current)"
-
-# The file that holds this repo's major.minor version, which is changed by hand.
-readonly version_file="VERSION"
 
 ## Stages and steps
 
@@ -178,7 +175,6 @@ build_stack() {
   "$kubectl" kustomize "$folder" > /dev/null
 }
 
-
 ## Third-party image scan
 
 # image_lines: prints the image of every container the real stack names.
@@ -261,59 +257,58 @@ test_apps() {
 
 ## Release set
 
-# version_base: prints the major.minor version from the VERSION file, and fails when it is not like 0.1.
-version_base() {
-  local base
-  base=$(tr -d '[:space:]' < "$version_file") || return 1
-  [[ "$base" =~ ^[0-9]+\.[0-9]+$ ]] && { echo "$base"; return 0; }
-  echo "$version_file must hold major.minor, such as 0.1." >&2
-  return 1
+# web_version: prints the pinned web version, which names the release set.
+web_version() {
+  pinned_apps | awk '$1 == "web" { print $2 }'
 }
 
-# newest_release_tag: prints the newest release set tag for a major.minor, such as release/0.1.2, or nothing when there is none.
-# Use it as: newest_release_tag "<major.minor>"
-newest_release_tag() {
-  local base=$1
-  git tag --list "release/$base.*" --sort=-version:refname | grep -E '^release/[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1
+# app_changed: succeeds when the app differs from main's: a pinned version in base/, or the stacks' config in base/, prod/ or test/.
+# Everything else is the pipeline, its scripts and docs, which deploy nothing, so a change to those alone records no release set.
+app_changed() {
+  ! git diff --quiet main HEAD -- base prod test
 }
 
-# next_patch: prints the patch number that comes after a tag, or 0 when there is no tag.
-# Use it as: next_patch "<tag>"
-next_patch() {
-  local tag=$1
-  [ -z "$tag" ] && { echo 0; return 0; }
-  local last_patch=${tag##*.}
-  echo $((last_patch + 1))
+# next_config_count: prints the config count after the highest one recorded for a web version, such as 3 after release/1.0.3+config.2, or 1 when there is none.
+# Use it as: next_config_count "<web version>"
+next_config_count() {
+  local version=$1 highest
+  highest=$(git tag --list "release/$version+config.*" | sed -nE 's#^release/.*\+config\.([0-9]+)$#\1#p' | sort -n | tail -n 1)
+  echo $(( ${highest:-0} + 1 ))
 }
 
-# next_version: prints this run's version: major.minor from VERSION, and the patch after the newest release set.
-next_version() {
-  local base
-  base=$(version_base) || return 1
-  echo "$base.$(next_patch "$(newest_release_tag "$base")")"
-}
-
-# show_new_version: prints this run's version, and fails when none could be worked out.
-# Use it as: show_new_version "<version>"
-show_new_version() {
+# release_name: prints this run's release set name: the web version, such as 1.0.3, or the web version with the next config count, such as 1.0.3+config.2, when that web version already has a release set. It prints nothing when no web version is pinned.
+# Use it as: release_name "<web version>"
+release_name() {
   local version=$1
-  [ -n "$version" ] || { echo "No version could be worked out. Check the $version_file file."; return 1; }
-  echo "This run's version: $version"
+  [ -n "$version" ] || return 0
+  if git rev-parse --quiet --verify "refs/tags/release/$version" > /dev/null; then
+    echo "$version+config.$(next_config_count "$version")"
+  else
+    echo "$version"
+  fi
 }
 
-# release_lines: prints one release set line per pinned app, such as "calendar-notes-web: 0.2.1".
+# show_release_name: prints this run's release set name, and fails when none could be worked out.
+# Use it as: show_release_name "<name>"
+show_release_name() {
+  local name=$1
+  [ -n "$name" ] || { echo "No release set name could be worked out: base/kustomization.yaml pins no web version."; return 1; }
+  echo "This run's release set: release/$name"
+}
+
+# release_lines: prints one release set line per pinned app, such as "calendar-notes-web: 1.0.3".
 release_lines() {
   pinned_apps | awk -v prefix="$app_prefix" '{ print prefix $1 ": " $2 }'
 }
 
-# record_release_set: records the release set as an annotated tag on the current commit, naming this repo's version and each app's version, one line each.
-# The tag's name carries this repo's version. A tag that already exists makes git fail, so a version is never reused.
-# Use it as: record_release_set "<version>"
+# record_release_set: records the release set as an annotated tag on the current commit, naming each app's version, one line each.
+# A tag that already exists makes git fail, so a name is never reused.
+# Use it as: record_release_set "<name>"
 record_release_set() {
-  local version=$1 lines
+  local name=$1 lines
   lines=$(release_lines)
-  git tag -a "release/$version" -m "Release set $version" -m "calendar-notes-gitops: $version" -m "$lines" || return 1
-  echo "Release set release/$version: calendar-notes-gitops $version, $(paste -sd ',' - <<< "$lines" | sed 's/,/, /g; s/: / /g')."
+  git tag -a "release/$name" -m "Release set $name" -m "$lines" || return 1
+  echo "Release set release/$name: $(paste -sd ',' - <<< "$lines" | sed 's/,/, /g; s/: / /g')."
 }
 
 # move_main: moves main forward to the current commit.
@@ -337,12 +332,26 @@ release_of_commit() {
   git tag --points-at HEAD --list 'release/*' | head -n 1
 }
 
-# record_new_set: records the release set, which gives the commit its version, moves main forward, and deletes the test branch.
-# Use it as: record_new_set "<stage name>" "<version>"
+# record_new_set: records the release set, moves main forward, and deletes the test branch.
+# Use it as: record_new_set "<stage name>" "<name>"
 record_new_set() {
-  local stage_name=$1 version=$2
-  step "$stage_name" "Find the version" show_new_version "$version"
-  step "$stage_name" "Record the release set" record_release_set "$version"
+  local stage_name=$1 name=$2
+  step "$stage_name" "Find the release set name" show_release_name "$name"
+  step "$stage_name" "Record the release set" record_release_set "$name"
+  step "$stage_name" "Move main forward" move_main
+  step "$stage_name" "Delete the test branch" drop_test_branch "$branch"
+}
+
+# show_no_app_change: says why no release set is recorded.
+show_no_app_change() {
+  echo "The app is the same as on main: no pinned version and nothing in base/, prod/ or test/ changed. A pipeline, script or doc change deploys nothing, so no release set is recorded."
+}
+
+# move_on_without_set: moves main forward and deletes the test branch, recording no release set.
+# Use it as: move_on_without_set "<stage name>"
+move_on_without_set() {
+  local stage_name=$1
+  step "$stage_name" "Check for an app change" show_no_app_change
   step "$stage_name" "Move main forward" move_main
   step "$stage_name" "Delete the test branch" drop_test_branch "$branch"
 }
@@ -503,13 +512,17 @@ integration_run() {
   test_apps "$stage_name"
 }
 
-# release_set: records a new release set, unless this commit already has one, such as on a re-run.
+# release_set: records a new release set when the app changed from main, unless this commit already has one, such as on a re-run. Main moves forward either way.
 # Use it as: run_stage "<name>" release_set
 release_set() {
   local stage_name=$1 released
   released=$(release_of_commit)
   [ -z "$released" ] || { echo "This commit already has release set $released. No new set is made."; return 0; }
-  record_new_set "$stage_name" "$(next_version)"
+  if app_changed; then
+    record_new_set "$stage_name" "$(release_name "$(web_version)")"
+  else
+    move_on_without_set "$stage_name"
+  fi
 }
 
 # image_cleanup: removes the image and test image of each app version whose tests failed in this run, when its pipeline recorded them as new and no release set names the version, then frees their disk space. Every other image stays. It runs once per run: its mark stops clean_up from running it again. A failed step skips the steps after it, so the disk space is only freed after the removal worked.

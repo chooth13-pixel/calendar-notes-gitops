@@ -105,7 +105,7 @@ check_not_rejected() {
   return 1
 }
 
-# set_versions: prints every version a release set names, from its tag's message: this repo's (or the manifest's, in older sets) and each app's, one "calendar-notes-<name>: <version>" line each.
+# set_versions: prints every version a release set names, from its tag's message: each app's, and in older sets this repo's or the manifest's too, one "calendar-notes-<name>: <version>" line each.
 # Use it as: set_versions "<release set>"
 set_versions() {
   local name=$1 found
@@ -123,11 +123,11 @@ applied_commit() {
   [[ "$revision" == *sha1:* ]] && echo "${revision##*sha1:}"
 }
 
-# release_on: prints the newest release set tag on a commit, or nothing when it has none.
+# release_on: prints the newest release set tag on a commit, the one recorded last, or nothing when it has none. A config count, such as release/1.0.3+config.2, is a semver build label, which version order ignores, so the order comes from when each tag was made.
 # Use it as: release_on "<commit>"
 release_on() {
   local target=$1
-  git tag --points-at "$target" --list 'release/*' --sort=-version:refname | head -n 1
+  git tag --points-at "$target" --list 'release/*' --sort=-creatordate | head -n 1
 }
 
 # check_live_tag: warns when the local "promoted" tag is not on the commit the sync agent applied. It only warns, because what the sync agent applied is what runs.
