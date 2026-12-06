@@ -74,10 +74,10 @@ setup() {
 
 # GIVEN a test branch pinning web 0.2.1
 # WHEN the pipeline runs
-# THEN main moves forward to the tested commit
+# THEN main moves forward to the changelog commit after the tested commit
 # AND the test branch is deleted
 # AND the folder is on main
-@test "given a test branch pinning web 0.2.1, when the pipeline runs, then main moves forward to the tested commit and the test branch is deleted and the folder is on main" {
+@test "given a test branch pinning web 0.2.1, when the pipeline runs, then main moves forward to the changelog commit after the tested commit and the test branch is deleted and the folder is on main" {
   # Arrange
   set_release_set 0.2.4 0.2.0
   set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
@@ -88,7 +88,7 @@ setup() {
   run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
-  run git -C "$GITOPS" rev-parse main
+  run git -C "$GITOPS" rev-parse main^
   assert_output "$tested"
   run git -C "$GITOPS" branch --list test/web-0.2.1
   assert_output ""

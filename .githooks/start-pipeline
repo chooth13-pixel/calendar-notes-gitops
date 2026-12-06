@@ -7,5 +7,6 @@ unset $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 # A setting that is not already set comes from this copy's own git config (see README.md, Pipeline). "--type=path" turns a leading ~ into the home folder.
 [ -n "${PIPELINE_KUBECONFIG:-}" ] || PIPELINE_KUBECONFIG=$(git config --type=path --get pipeline.kubeconfig)
 [ -n "${KUBECTL:-}" ] || KUBECTL=$(git config --type=path --get pipeline.kubectl)
-export PIPELINE_KUBECONFIG KUBECTL
+[ -n "${CLIFF:-}" ] || CLIFF=$(git config --type=path --get pipeline.gitCliff)
+export PIPELINE_KUBECONFIG KUBECTL CLIFF
 exec ./scripts/pipeline.sh

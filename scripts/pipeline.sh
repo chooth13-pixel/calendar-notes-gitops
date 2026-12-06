@@ -2,13 +2,13 @@
 #
 # The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
-#   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, and main has not moved past it.
+#   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, main has not moved past it, and every commit on the branch has a typed message (scripts/commit-message.sh).
 #   Desired-state check: the script tests pass, which fail when bats is missing. Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
-#   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. Either way main moves forward to the commit, the folder switches to main, and the test branch is deleted.
-#   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "Pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
+#   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
+#   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
 # Its script conventions are in SCRIPTS.md.
 
@@ -17,6 +17,9 @@
 ########################
 
 set -uo pipefail
+
+# The git-cliff to use, which writes the changelog. CLIFF can name another one, such as a copy that is not on the PATH.
+readonly cliff="${CLIFF:-git-cliff}"
 
 # Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
 cd "$(dirname "$0")/.."
@@ -307,6 +310,32 @@ record_release_set() {
   echo "Release set release/$name: $(paste -sd ',' - <<< "$lines" | sed 's/,/, /g; s/: / /g')."
 }
 
+## Changelog
+
+# changelog_start: prints where the new section's commits start: the last changelog commit, or main when there is none yet.
+changelog_start() {
+  local last
+  last=$(git log -1 --format=%H --grep='^docs: changelog for ' HEAD)
+  echo "${last:-main}"
+}
+
+# write_changelog: puts a section, built by git-cliff from the commit messages since the last changelog commit, above the newest section in CHANGELOG.md. A range with no typed commit gets its heading only.
+# Use it as: write_changelog "<heading>"
+write_changelog() {
+  local heading=$1 section
+  section=$("$cliff" --config cliff.toml --unreleased --tag "$heading" "$(changelog_start)..HEAD") || return 1
+  section="${section:-## $heading}" awk '!done && /^## /{print ENVIRON["section"]; print ""; done=1} {print} END{if(!done){print ""; print ENVIRON["section"]}}' CHANGELOG.md > CHANGELOG.md.new && mv CHANGELOG.md.new CHANGELOG.md
+}
+
+# add_changelog: writes the section and commits it on the test branch as "docs: changelog for <version>", so main moves to that commit. Git hooks are off for the commit, so it starts no run.
+# Use it as: add_changelog "<heading>" "<version>"
+add_changelog() {
+  local heading=$1 version=$2
+  write_changelog "$heading" || return 1
+  git add CHANGELOG.md && git -c core.hooksPath=/dev/null commit --quiet --message "docs: changelog for $version" || return 1
+  echo "CHANGELOG.md has a new section: $heading."
+}
+
 # move_main: moves main forward to the current commit.
 # "git fetch . HEAD:main" only fast-forwards main, and refuses anything else.
 move_main() {
@@ -328,14 +357,14 @@ release_of_commit() {
   git tag --points-at HEAD --list 'release/*' | head -n 1
 }
 
-# record_new_set: records the release set, moves main forward, and deletes the test branch.
-# Use it as: record_new_set "<stage name>" "<name>"
+# record_new_set: records the release set, commits its changelog section, moves main forward, and deletes the test branch.
+# Use it as: record_new_set "<stage name>" "<version>"
 record_new_set() {
-  local stage_name=$1 name=$2
-  step "$stage_name" "Find the release set name" show_release_name "$name"
-  step "$stage_name" "Record the release set" record_release_set "$name"
-  step "$stage_name" "Move main forward" move_main
-  step "$stage_name" "Delete the test branch" drop_test_branch "$branch"
+  local stage_name=$1 version=$2
+  step "$stage_name" "Find the release set name" show_release_name "$version"
+  step "$stage_name" "Record the release set" record_release_set "$version"
+  step "$stage_name" "Add the changelog section" add_changelog "release/$version ($(date +%F))" "release/$version"
+  main_steps "$stage_name"
 }
 
 # show_no_app_change: says why no release set is recorded.
@@ -348,6 +377,13 @@ show_no_app_change() {
 move_on_without_set() {
   local stage_name=$1
   step "$stage_name" "Check for an app change" show_no_app_change
+  main_steps "$stage_name"
+}
+
+# main_steps: moves main forward and deletes the test branch.
+# Use it as: main_steps "<stage name>"
+main_steps() {
+  local stage_name=$1
   step "$stage_name" "Move main forward" move_main
   step "$stage_name" "Delete the test branch" drop_test_branch "$branch"
 }
@@ -376,11 +412,11 @@ app_label() {
   echo "$(tr '[:lower:]' '[:upper:]' <<< "${app:0:1}")${app:1}"
 }
 
-# recorded_line: prints one image line that the app's pipeline added to the "Pin <app> version <version>" commit, or nothing when the commit has none. The label is "<App> image" for the app's image, such as "Web image", and "<App> e2e image" for its test image. The line is "<label>: <fingerprint> (for cleanup purpose)" for a new image, and "<label>: Existing image reused (no cleanup needed)" for an image an earlier version has too. "${version//./\\.}" puts a "\" before each dot, so the dots match only dots.
+# recorded_line: prints one image line that the app's pipeline added to the "chore: pin <app> version <version>" commit, or to the "Pin <app> version <version>" one that pins made before commit messages had a type, or nothing when the commit has none. The label is "<App> image" for the app's image, such as "Web image", and "<App> e2e image" for its test image. The line is "<label>: <fingerprint> (for cleanup purpose)" for a new image, and "<label>: Existing image reused (no cleanup needed)" for an image an earlier version has too. "${version//./\\.}" puts a "\" before each dot, so the dots match only dots.
 # Use it as: recorded_line "<app>" "<version>" "<label>"
 recorded_line() {
   local app=$1 version=$2 label=$3
-  git log -1 --format=%B --grep="^Pin $app version ${version//./\\.}\$" | grep -m 1 "^$label: "
+  git log -1 --format=%B -E --grep="^(chore: pin|Pin) $app version ${version//./\\.}\$" | grep -m 1 "^$label: "
 }
 
 # image_stays_reason: prints why the image with this image line stays, or nothing when it goes. Only a new image, with its fingerprint, goes.
@@ -473,6 +509,7 @@ branch_check() {
   step "$stage_name" "Check it is a test branch" check_test_branch "$branch"
   step "$stage_name" "Check everything is committed" check_committed
   step "$stage_name" "Check main has not moved past it" check_up_to_date
+  step "$stage_name" "Check the commit messages" ./scripts/commit-message.sh --range main..HEAD
 }
 
 # Use it as: run_stage "<name>" desired_state_check

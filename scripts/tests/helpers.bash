@@ -9,7 +9,7 @@ load 'test_helper/bats-assert/load'
 # use_fakes: puts the mock tools in scripts/tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, trivy and kustomize. Each call is written to a log file. The change ends with the test.
 use_fakes() {
   # A pipeline that runs these tests passes on its own settings, which name the real tools, so they are cleared here.
-  unset DOCKER FLUX KUBECTL KUSTOMIZE TRIVY
+  unset CLIFF DOCKER FLUX KUBECTL KUSTOMIZE TRIVY
   export PATH="$BATS_TEST_DIRNAME/fakes:$PATH"
   export FAKE_LOG="$BATS_TEST_TMPDIR/calls.log"
   : > "$FAKE_LOG"
@@ -22,7 +22,7 @@ isolate_git() {
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts and their shared scripts/lib/, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts and their shared scripts/lib/, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
@@ -32,6 +32,9 @@ make_gitops_repo() {
   cp -R "$source/scripts/lib" "$dir/scripts/"
   printf '#!/usr/bin/env bash\necho "script-tests.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/script-tests.sh"
   chmod +x "$dir/scripts/script-tests.sh"
+  printf '#!/usr/bin/env bash\necho "commit-message.sh $*" >> "$FAKE_LOG"\n' > "$dir/scripts/commit-message.sh"
+  chmod +x "$dir/scripts/commit-message.sh"
+  printf '# Changelog\n' > "$dir/CHANGELOG.md"
   mkdir "$dir/base" "$dir/prod" "$dir/test"
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
@@ -96,7 +99,7 @@ web_fingerprint() {
 pin_on_main() {
   local version=$1 file="$GITOPS/base/kustomization.yaml"
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: %s\n' "$(web_fingerprint "$version")" "$version" > "$file"
-  git -C "$GITOPS" commit --quiet --allow-empty --all --message "Pin web version $version"
+  git -C "$GITOPS" commit --quiet --allow-empty --all --message "chore: pin web version $version"
 }
 
 # set_promotion: records a promotion of a release set in the throwaway gitops repo, as promote.sh does: promoted/<n> on its commit, with the set's name as its message.
@@ -120,13 +123,13 @@ stub_registry_versions() {
 }
 
 
-# set_test_branch: makes a test branch from main in the throwaway gitops repo, and commits a pinned web version on it, as the web pipeline does: "Pin web version <version>" with the image line in the message.
+# set_test_branch: makes a test branch from main in the throwaway gitops repo, and commits a pinned web version on it, as the web pipeline does: "chore: pin web version <version>" with the image line in the message.
 # Use it as: set_test_branch "<web version>" "<image line>"
 set_test_branch() {
   local version=$1 note=$2
   git -C "$GITOPS" switch --quiet -c "test/web-$version" main
   sed -i.bak -E "s/^([[:space:]]*newTag:[[:space:]]*).*/\1$version/" "$GITOPS/base/kustomization.yaml" && rm "$GITOPS/base/kustomization.yaml.bak"
-  git -C "$GITOPS" commit --quiet --all --message "Pin web version $version" --message "$note"
+  git -C "$GITOPS" commit --quiet --all --message "chore: pin web version $version" --message "$note"
 }
 
 # stub_e2e_result: sets the exit code of the end-to-end tests that the mock docker runs from a test image: 0 when they pass, 1 when they fail.

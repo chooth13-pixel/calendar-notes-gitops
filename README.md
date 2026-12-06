@@ -9,6 +9,9 @@ How the web app runs. It holds the cluster's desired state (GitOps).
   - [Desired state](#desired-state)
   - [Pinning an app version](#pinning-an-app-version)
   - [Pipeline](#pipeline)
+    - [Script tests](#script-tests)
+  - [Commit messages](#commit-messages)
+    - [Changelog](#changelog)
   - [Health check](#health-check)
 - [Observability](#observability)
   - [Log reader](#log-reader)
@@ -112,7 +115,7 @@ KUSTOMIZE=<tools-dir>/kustomize ./scripts/pin.sh <app> <version> <fingerprint> "
 
 - It needs git and the standalone [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/) v5 or later, because `kubectl kustomize` can't edit. `KUSTOMIZE` names a copy that is not on the PATH; a run started by an app's pipeline takes it from this copy's own git config when it is not set, so set it once with `git config pipeline.kustomize <tools-dir>/kustomize`.
 - It refuses when it already has the `test/<app>-<version>` branch, when the app's name is not lowercase letters, digits and dashes, and when the fingerprint is not `sha256:` with 64 hex characters.
-- It makes `test/<app>-<version>` from `main`, sets the image with `kustomize edit set image localhost:5001/calendar-notes-<app>:<version>@<fingerprint>`, which writes that app's `newTag:` and `digest:` and leaves other apps alone, and commits `Pin <app> version <version>` with the image lines, which image cleanup reads: one for the image and one for the test image, each starting with a label built from the app's name, such as `Web image:` and `Web e2e image:`, followed by either `<fingerprint> (for cleanup purpose)` for a new image or `Existing image reused (no cleanup needed)`. Git hooks are off for that commit, because `pin.sh` starts the pipeline itself.
+- It makes `test/<app>-<version>` from `main`, sets the image with `kustomize edit set image localhost:5001/calendar-notes-<app>:<version>@<fingerprint>`, which writes that app's `newTag:` and `digest:` and leaves other apps alone, and commits `chore: pin <app> version <version>` with the image lines, which image cleanup reads: one for the image and one for the test image, each starting with a label built from the app's name, such as `Web image:` and `Web e2e image:`, followed by either `<fingerprint> (for cleanup purpose)` for a new image or `Existing image reused (no cleanup needed)`. Git hooks are off for that commit, because `pin.sh` starts the pipeline itself.
 - It first runs `main-check.sh`, which checks that this folder has a `main` branch and no uncommitted changes, and changes nothing. When the folder passes, `pin.sh` makes the test branch here, switches to it, commits, and starts the pipeline through `.githooks/start-pipeline`, the same way the hooks do, then waits for it. It ends with 0 whatever the run's result.
 - When the folder has uncommitted changes, `pin.sh` makes the test branch in a temporary worktree outside it, commits there and removes the worktree, so this folder's files and branch are untouched. It starts no run, prints why the pipeline is blocked and the command to start it, and ends with 2. Once this folder is clean, start the waiting run with `git switch test/<app>-<version>` and `.githooks/start-pipeline`.
 - If a step fails before the commit, the folder goes back to the branch it was on, the worktree is removed, and the test branch is deleted. It then ends with 1.
@@ -156,11 +159,11 @@ flowchart TD
 
 Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has six stages:
 
-- **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, and `main` has not moved past it. Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
+- **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, `main` has not moved past it, and every commit on the branch has a typed message (see Commit messages). Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the script tests pass (see Script tests below); then every app is pinned with its own full registry fingerprint (a `digest: sha256:<64 hex characters>` line in its entry in `base/kustomization.yaml`), or the run stops and names each app without one; then the real stack's web app (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
 - **Third-party image scan:** every image the real stack names, other than the app images, is scanned with Trivy for known security problems, such as the log reader. See Third-party image scan below. It needs Trivy and the internet.
 - **Integration run:** every pinned app's end-to-end tests run, one app at a time, each in a fresh test stack through `test-stack.sh`, which always wipes it. They come from the app's test image, `localhost:5001/calendar-notes-<app>-e2e`, at the same version as the app's `newTag`, so the tests always match the app. Docker starts it on this machine, on the cluster's Docker network (`kind`), and passes it the test stack's address there (`http://calendar-notes-control-plane:30081`), because `localhost` inside a container is the container itself. Each test gets a fresh browser profile, so browser storage starts empty. It needs Docker. The first app whose tests fail stops the run.
-- **Release set:** when the app differs from `main`, a release set records each app's version (see Versions and release sets). A pass that changes only the pipeline, the scripts or the docs records none. Either way `main` moves forward to the commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
+- **Release set:** when the app differs from `main`, a release set records each app's version (see Versions and release sets). A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, its changelog section is committed (see Changelog). Either way `main` moves forward to the newest commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
 - **Image cleanup:** removes the image and test image of each app version whose tests failed in this run from the local registry, unless a release set names it. Then it frees their disk space with the registry's garbage collect. See Image cleanup below. It needs curl and Docker only when it removes an image.
 
 Runs go one at a time. A run takes a lock folder in the system's temp folder as its first step, and a run that finds another one going fails at once and changes nothing. A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. The lock is removed when the run ends: pass, fail or Ctrl-C. A run that held the lock always runs image cleanup first, even when an earlier stage failed or it was stopped.
@@ -348,13 +351,37 @@ Image cleanup only touches the app images, `calendar-notes-<app>`, and their tes
 
 The pipeline removes only the app versions its run tested, and only when their tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
 
-Two versions can share one image: Docker's build cache gives a commit that leaves a built image unchanged the same image as an earlier version, and removing an image removes every version on it. This goes for test images too, such as when only the app changed. So each app's pipeline asks the registry before each push, and records in each test version's "Pin <app> version <version>" commit whether its image and test image are new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `<App> image:` line of that commit, such as `Web image:`, and its test image by the one on the `<App> e2e image:` line. An image whose line says `Existing image reused (no cleanup needed)`, or that has no such line, such as a test version from before this wording, stays. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
+Two versions can share one image: Docker's build cache gives a commit that leaves a built image unchanged the same image as an earlier version, and removing an image removes every version on it. This goes for test images too, such as when only the app changed. So each app's pipeline asks the registry before each push, and records in each test version's "chore: pin <app> version <version>" commit (or "Pin <app> version <version>", in pins from before commit messages had a type) whether its image and test image are new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `<App> image:` line of that commit, such as `Web image:`, and its test image by the one on the `<App> e2e image:` line. An image whose line says `Existing image reused (no cleanup needed)`, or that has no such line, such as a test version from before this wording, stays. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
 
 After a new web major is promoted, `promote.sh` removes every web image and web test image with an older major: it asks the registry for each version's fingerprint and removes each image once, as several versions can share one. When a removal fails, it tries the rest, then the step fails; the promotion itself has already passed.
 
 Both the pipeline and `promote.sh` reach the registry through the shared helpers in `scripts/lib/registry.sh`.
 
 Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-gitops` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
+
+### Commit messages
+
+Every commit message follows [Conventional Commits](https://www.conventionalcommits.org/): a type, then `: ` and a short summary, such as `feat: add the week view`. A scope in brackets and a `!` for a breaking change are optional, such as `fix(form): keep the date on edit` or `feat!: drop the old storage`. Only the first line is checked; the body below it is free.
+
+| Type | Use it for | Changelog heading |
+|---|---|---|
+| `fix(security)` | A security fix | Security |
+| `feat` | A new feature | Added |
+| `fix` | A bug fix | Fixed |
+| `refactor`, `perf` | A code change that adds no feature and fixes no bug, or one that makes it faster | Changed |
+| `docs`, `test`, `ci`, `chore`, `build`, `style`, `revert` | Docs, tests, the pipeline and other upkeep | Other |
+
+`scripts/commit-message.sh` holds the rule. The `commit-msg` hook refuses a message without a type as you commit, and the pipeline's branch check refuses a test branch holding one, which also catches commits made with the hooks off. Git's own merge messages, which start with `Merge `, are let through. To check a branch before its run: `./scripts/commit-message.sh --range main..HEAD`.
+
+#### Changelog
+
+`CHANGELOG.md` gets a section for each release set, such as `release/1.0.2 (2026-12-06)`. A pass that records no release set adds none, and its commits go in the next section, newest first. The pipeline writes it as its last step before `main` moves: [git-cliff](https://git-cliff.org/) builds it from the commit messages since the last changelog commit, grouped under the headings above, as `cliff.toml` sets out. The pipeline commits it as `docs: changelog for <name>` with the hooks off, so it starts no run, and `main` then moves forward to that commit, right after the tested one. A failed run adds no section.
+
+The pipeline needs git-cliff 2.14 or later. Download it from its [releases page](https://github.com/orhun/git-cliff/releases) and point this copy at it once; the setting stays in `.git/config`, which is never committed:
+```sh
+git config pipeline.gitCliff <tools-dir>/git-cliff
+```
+A run started by a hook takes `CLIFF` from that setting when it is not already set. Without either, the pipeline uses the git-cliff on the PATH.
 
 ### Health check
 After each sync, a health check confirms the web app is up. It has two parts:

@@ -12,9 +12,9 @@ setup() {
 
 # GIVEN main pins web 0.1.0
 # WHEN pin.sh pins web 0.2.1
-# THEN test/web-0.2.1 has the commit "Pin web version 0.2.1" with the image lines
+# THEN test/web-0.2.1 has the commit "chore: pin web version 0.2.1" with the image lines
 # AND kustomize sets the web image to 0.2.1 with its fingerprint
-@test "given main pins web 0.1.0, when pin.sh pins web 0.2.1, then test/web-0.2.1 has the commit \"Pin web version 0.2.1\" with the image lines and kustomize sets the web image to 0.2.1 with its fingerprint" {
+@test "given main pins web 0.1.0, when pin.sh pins web 0.2.1, then test/web-0.2.1 has the commit \"chore: pin web version 0.2.1\" with the image lines and kustomize sets the web image to 0.2.1 with its fingerprint" {
   # Arrange
   fingerprint="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   note=$(printf 'Web image: %s (for cleanup purpose)\nWeb e2e image: sha256:bbbb (for cleanup purpose)' "$fingerprint")
@@ -24,7 +24,7 @@ setup() {
 
   # Assert
   run git -C "$GITOPS" log -1 --format=%B test/web-0.2.1
-  assert_output "$(printf 'Pin web version 0.2.1\n\n%s' "$note")"
+  assert_output "$(printf 'chore: pin web version 0.2.1\n\n%s' "$note")"
   run grep --fixed-strings --line-regexp "kustomize edit set image localhost:5001/calendar-notes-web:0.2.1@$fingerprint" "$FAKE_LOG"
   assert_success
 }
@@ -50,11 +50,11 @@ setup() {
 # GIVEN the folder has an uncommitted change on main
 # WHEN pin.sh pins web 0.2.1
 # THEN it ends with 2, saying its pipeline is blocked
-# AND test/web-0.2.1 has the commit "Pin web version 0.2.1"
+# AND test/web-0.2.1 has the commit "chore: pin web version 0.2.1"
 # AND the folder is still on main with its uncommitted change
 # AND no pipeline is started
 # AND no worktree is left
-@test "given the folder has an uncommitted change on main, when pin.sh pins web 0.2.1, then it ends with 2, saying its pipeline is blocked and test/web-0.2.1 has the commit \"Pin web version 0.2.1\" and the folder is still on main with its uncommitted change and no pipeline is started and no worktree is left" {
+@test "given the folder has an uncommitted change on main, when pin.sh pins web 0.2.1, then it ends with 2, saying its pipeline is blocked and test/web-0.2.1 has the commit \"chore: pin web version 0.2.1\" and the folder is still on main with its uncommitted change and no pipeline is started and no worktree is left" {
   # Arrange
   echo "change" > "$GITOPS/unfinished.txt"
 
@@ -64,7 +64,7 @@ setup() {
   # Assert
   assert_equal "$status" 2
   assert_output --partial "Its pipeline is blocked: calendar-notes-gitops has uncommitted changes."
-  assert_equal "$(git -C "$GITOPS" log -1 --format=%s test/web-0.2.1)" "Pin web version 0.2.1"
+  assert_equal "$(git -C "$GITOPS" log -1 --format=%s test/web-0.2.1)" "chore: pin web version 0.2.1"
   assert_equal "$(git -C "$GITOPS" branch --show-current)" "main"
   assert_equal "$(cat "$GITOPS/unfinished.txt")" "change"
   run grep --fixed-strings "start-pipeline" "$FAKE_LOG"

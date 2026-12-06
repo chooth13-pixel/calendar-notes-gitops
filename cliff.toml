@@ -1,0 +1,30 @@
+# git-cliff's settings for CHANGELOG.md. The pipeline adds a section for each release, built from the commit messages since the last changelog commit, and gives its heading with --tag (see README.md, Commit messages).
+
+[changelog]
+body = """
+## {{ version }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {{ commit.message | split(pat="\n") | first | upper_first }}\
+{% if group is ending_with("Other") %} ({{ commit.raw_message | split(pat=":") | first | split(pat="(") | first | trim_end_matches(pat="!") }}){% elif commit.scope and commit.scope != "security" %} ({{ commit.scope }}){% endif %}\
+{% if commit.breaking %} (breaking){% endif %}
+{%- endfor %}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+# Every commit in the range belongs to the new section, whatever tags it has, so no tag starts a release of its own.
+tag_pattern = "^$"
+# The "<!-- n -->" in each group's name sets the order of the headings, and is not shown.
+commit_parsers = [
+  { message = "^docs: changelog for ", skip = true },
+  { message = "^fix\\(security\\)", group = "<!-- 0 -->Security" },
+  { message = "^feat", group = "<!-- 1 -->Added" },
+  { message = "^fix", group = "<!-- 2 -->Fixed" },
+  { message = "^(refactor|perf)", group = "<!-- 3 -->Changed" },
+  { message = "^(docs|test|ci|chore|build|style|revert)", group = "<!-- 4 -->Other" },
+]

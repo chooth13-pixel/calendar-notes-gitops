@@ -246,7 +246,7 @@ setup() {
 
   # Assert
   run git -C "$GITOPS" log -1 --format=%s test/web-1.0.0
-  assert_output "Pin web version 1.0.0"
+  assert_output "chore: pin web version 1.0.0"
   run grep --fixed-strings "localhost:5001/calendar-notes-web:1.0.0@$(web_fingerprint 1.0.0)" "$FAKE_LOG"
   assert_success
 }

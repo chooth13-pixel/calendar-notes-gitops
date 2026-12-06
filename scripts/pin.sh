@@ -5,7 +5,7 @@
 #   Ready:   this repo has no test/<app>-<version> branch yet. main-check.sh then says whether this folder can run the pipeline: a main branch, and no uncommitted changes.
 #   Branch:  makes test/<app>-<version> from main. When this folder is clean, the branch is made here, and the folder switches to it. When it has uncommitted changes, the branch is made in a temporary worktree outside it instead, so this folder's files and branch stay as they are.
 #   Pin:     sets the app's image, calendar-notes-<app>, in base/kustomization.yaml to the version and its registry fingerprint, with "kustomize edit set image", so every stack runs exactly that build. Other apps' images stay as they are.
-#   Commit:  commits it as "Pin <app> version <version>", with the image lines in the message, which image cleanup reads. Git hooks are off for this commit, because this script starts the pipeline itself.
+#   Commit:  commits it as "chore: pin <app> version <version>", with the image lines in the message, which image cleanup reads. Git hooks are off for this commit, because this script starts the pipeline itself.
 #   Run:     in a clean folder, it starts this repo's pipeline on the test branch, the same way the git hooks do, and waits for it. The pipeline's result does not change this script's result. In a folder with uncommitted changes, it starts no run: the pin is made, but its pipeline is blocked until the folder is clean, and it ends with 2.
 #   Undo:    when the branch, pin or commit step fails, the folder goes back to the branch it was on, the worktree is removed, and the test branch is deleted, so nothing is left behind.
 #
@@ -85,7 +85,7 @@ pin_image() {
 commit_pin() {
   local app=$1 version=$2 note=$3
   git diff --quiet && echo "main already pins $app version $version with this fingerprint." && return 1
-  git -c core.hooksPath=/dev/null commit --quiet --all --message "Pin $app version $version" --message "$note"
+  git -c core.hooksPath=/dev/null commit --quiet --all --message "chore: pin $app version $version" --message "$note"
 }
 
 # pin_files: pins the version in the folder it runs in, and commits it.
