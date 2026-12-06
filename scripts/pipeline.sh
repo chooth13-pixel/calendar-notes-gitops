@@ -3,7 +3,7 @@
 # The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, and main has not moved past it.
-#   Desired-state check: every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
+#   Desired-state check: the script tests pass, which fail when bats is missing. Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
@@ -478,6 +478,7 @@ branch_check() {
 # Use it as: run_stage "<name>" desired_state_check
 desired_state_check() {
   local stage_name=$1
+  step "$stage_name" "Script tests" env REQUIRE_BATS=1 ./scripts/script-tests.sh
   step "$stage_name" "Check every app is pinned with its fingerprint" check_pinned_fingerprints
   step "$stage_name" "Build the real stack" build_stack prod
   step "$stage_name" "Build the test stack" build_stack test

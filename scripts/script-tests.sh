@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the script tests in scripts/tests/ with bats, which comes as git submodules. For each test file, it shows a summary line with its passed and failed counts, followed by its failed tests, each with why it failed; last comes the total. A copy without the submodules skips the tests with a warning, and passes.
+# Runs the script tests in scripts/tests/ with bats, which comes as git submodules. For each test file, it shows a summary line with its passed and failed counts, followed by its failed tests, each with why it failed; last comes the total. A copy without the submodules skips the tests with a warning, and passes, unless REQUIRE_BATS is 1, as every pipeline sets it: then it fails.
 # Use it as: ./scripts/script-tests.sh
+# In a pipeline, use it as: REQUIRE_BATS=1 ./scripts/script-tests.sh
 # To see every test, pass bats' own options, such as: ./scripts/script-tests.sh --formatter tap
 
 cd "$(dirname "$0")/.." || exit 1
@@ -13,6 +14,11 @@ bats="$tests/bats/bin/bats"
 helpers=("$tests/test_helper/bats-support/load.bash" "$tests/test_helper/bats-assert/load.bash")
 
 if ! [ -x "$bats" ] || ! [ -f "${helpers[0]}" ] || ! [ -f "${helpers[1]}" ]; then
+  # A pipeline that skipped them would pass with its own scripts untested.
+  if [ "${REQUIRE_BATS:-}" = 1 ]; then
+    echo "ERROR: the script tests can't run, because bats is missing. Fetch it with \"git submodule update --init\"." >&2
+    exit 1
+  fi
   echo "WARNING: the script tests were skipped, because bats is missing. Fetch it with \"git submodule update --init\" to turn them on." >&2
   exit 0
 fi

@@ -69,7 +69,7 @@ setup() {
   assert_equal "$(cat "$GITOPS/unfinished.txt")" "change"
   run grep --fixed-strings "start-pipeline" "$FAKE_LOG"
   assert_failure
-  assert_equal "$(git -C "$GITOPS" worktree list | wc -l)" 1
+  assert_equal "$(git -C "$GITOPS" worktree list | grep -c .)" 1
 }
 
 # Feature: Leaving nothing behind
