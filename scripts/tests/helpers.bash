@@ -20,13 +20,14 @@ isolate_git() {
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts and their shared scripts/lib/, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
   git init --quiet --initial-branch=main "$dir"
   mkdir "$dir/scripts"
   cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$source/scripts/main-check.sh" "$dir/scripts/"
+  cp -R "$source/scripts/lib" "$dir/scripts/"
   mkdir "$dir/base" "$dir/prod" "$dir/test"
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
@@ -44,7 +45,7 @@ set_up_repos() {
   set_up_origin_and_signing
 }
 
-# set_up_origin_and_signing: gives the throwaway gitops repo a bare repo as its "origin", standing in for GitHub, and a throwaway ssh signing key, so promote.sh can sign the promoted tag and push it. The bare repo is $BATS_TEST_TMPDIR/origin.git.
+# set_up_origin_and_signing: gives the throwaway gitops repo a bare repo as its "origin", standing in for GitHub, and a throwaway ssh signing key, so promote.sh can sign the live tag and push it. The bare repo is $BATS_TEST_TMPDIR/origin.git.
 set_up_origin_and_signing() {
   git init --quiet --bare "$BATS_TEST_TMPDIR/origin.git"
   git -C "$GITOPS" remote add origin "$BATS_TEST_TMPDIR/origin.git"
@@ -72,12 +73,48 @@ set_app_release_set() {
   git -C "$GITOPS" tag -a "release/$name" -m "Release set $name" -m "calendar-notes-web: $web_version"
 }
 
-# set_rejected: marks a release set of the throwaway gitops repo rejected, with the tag a person makes by hand: rejected/<version> on the same commit, with the reason as its message.
-# Use it as: set_rejected "<gitops version>" "<reason>"
+# set_rejected: marks a web version rejected in the throwaway gitops repo, with the tag a person makes by hand: rejected/<web version> on main, with the reason as its message.
+# Use it as: set_rejected "<web version>" "<reason>"
 set_rejected() {
   local version=$1 reason=$2
-  git -C "$GITOPS" tag -a "rejected/$version" -m "$reason" "release/$version^{}"
+  git -C "$GITOPS" tag -a "rejected/$version" -m "$reason" main
 }
+
+# web_fingerprint: prints a full registry fingerprint made from a web version, so each version pinned in a test has its own, as pin.sh expects: the version with "f" for each dot, which keeps it hex, padded with zeros to 64 characters, such as sha256:1f0f0000... for 1.0.0.
+# Use it as: web_fingerprint "<web version>"
+web_fingerprint() {
+  local version=$1 hex=${1//./f}
+  printf 'sha256:%s%0*d\n' "$hex" $((64 - ${#hex})) 0
+}
+
+# pin_on_main: pins a web version on main in the throwaway gitops repo, as a passed test branch leaves it, with its own full fingerprint (see web_fingerprint), so a release set can be tagged on it.
+# Use it as: pin_on_main "<web version>"
+pin_on_main() {
+  local version=$1 file="$GITOPS/base/kustomization.yaml"
+  printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: %s\n' "$(web_fingerprint "$version")" "$version" > "$file"
+  git -C "$GITOPS" commit --quiet --allow-empty --all --message "Pin web version $version"
+}
+
+# set_promotion: records a promotion of a release set in the throwaway gitops repo, as promote.sh does: promoted/<n> on its commit, with the set's name as its message.
+# Use it as: set_promotion <n> "<release set>"
+set_promotion() {
+  local number=$1 name=$2
+  git -C "$GITOPS" tag -a "promoted/$number" -m "$name" "$name^{}"
+}
+
+# stub_live: sets the commit the mock kubectl reports as applied before the promotion's sync, and the one it reports after it.
+# Use it as: stub_live "<release set live before>" "<release set promoted>"
+stub_live() {
+  export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse "$1^{commit}")
+  export FAKE_SYNCED_COMMIT=$(git -C "$GITOPS" rev-parse "$2^{commit}")
+}
+
+# stub_registry_versions: sets the versions the mock registry holds for every repository, as a space-separated list.
+# Use it as: stub_registry_versions "<version> <version> ..."
+stub_registry_versions() {
+  export FAKE_REGISTRY_VERSIONS=$1
+}
+
 
 # set_test_branch: makes a test branch from main in the throwaway gitops repo, and commits a pinned web version on it, as the web pipeline does: "Pin web version <version>" with the image line in the message.
 # Use it as: set_test_branch "<web version>" "<image line>"

@@ -32,12 +32,12 @@ Run these from the root of this repo. The script tests use bats, kept as git sub
 #### 1. Build the platform
 This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform: the cluster with its three addresses, the local image registry and its link to the cluster, the sync agent with its secrets, what it follows in this repo, and the pipelines' own login with their key file. Follow its README first.
 
-Once it is built, the sync agent follows the signed `promoted` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. It applies one item from it: the web app (`prod/`). `.sourceignore` keeps what it fetches to `base/` and `prod/`.
+Once it is built, the sync agent follows the signed `live` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. It applies one item from it: the web app (`prod/`). `.sourceignore` keeps what it fetches to `base/` and `prod/`.
 
 Reference: https://fluxcd.io/flux/components/source/gitrepositories/
 
 #### 2. Set up promotion signing
-`promote.sh` signs the `promoted` tag, so it needs `gpg.format ssh` and `user.signingkey` set in this repo. The sync agent refuses a `promoted` tag that is unsigned or signed by a key it does not trust, and keeps running what it last applied. The public half of this key is the one `calendar-notes-infra` gives the sync agent to trust.
+`promote.sh` signs the `live` tag, so it needs `gpg.format ssh` and `user.signingkey` set in this repo. The sync agent refuses a `live` tag that is unsigned or signed by a key it does not trust, and keeps running what it last applied. The public half of this key is the one `calendar-notes-infra` gives the sync agent to trust.
 
 #### 3. Promote the first release set
 Promote the newest release set, made by the first passing run (see Promotion below):
@@ -172,7 +172,7 @@ A run's output shows only in the terminal that started it, and is not kept once 
 #### Script tests
 `./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh` and `pin.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./scripts/script-tests.sh --formatter tap` lists every test. Without the bats submodules, it skips them with a warning and passes. The pipeline does not run them, so run them by hand after changing a script. The tests follow [TESTS.md](TESTS.md).
 
-- **Behavioral tests** (`scripts/tests/pipeline-run.bats`, `scripts/tests/promote-run.bats`, `scripts/tests/pin-run.bats` and `scripts/tests/main-check-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets. The mock `kubectl` builds the real stack with one third-party image, so the image scan has one to scan, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, and removes nothing when the tests pass. The pin tests check the test branch, the commit and the kustomize call, that a clean folder starts the pipeline on the test branch, that a folder with uncommitted changes gets the pin through a worktree with its pipeline blocked and its own files untouched, and that a refused or failed pin leaves nothing behind. The main-check tests check that a clean folder passes and one with uncommitted changes is refused. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `promoted` tag on `origin` is a signed tag on the release set's commit, that the local `promoted` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
+- **Behavioral tests** (`scripts/tests/pipeline-run.bats`, `scripts/tests/promote-run.bats`, `scripts/tests/pin-run.bats` and `scripts/tests/main-check-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets. The mock `kubectl` builds the real stack with one third-party image, so the image scan has one to scan, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, and removes nothing when the tests pass. The pin tests check the test branch, the commit and the kustomize call, that a clean folder starts the pipeline on the test branch, that a folder with uncommitted changes gets the pin through a worktree with its pipeline blocked and its own files untouched, and that a refused or failed pin leaves nothing behind. The main-check tests check that a clean folder passes and one with uncommitted changes is refused. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `live` tag on `origin` is a signed tag on the release set's commit, that the local `live` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
 
 The mocks come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -285,61 +285,74 @@ To go back to an earlier release set, see Rollback below.
 
 The script uses the admin login to the real cluster, the `kind-calendar-notes` context. Its steps, in order:
 
-- **Release set:** the named release set is a `release/*` tag from `0.2` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired, because their web images are gone from the registry. A release set marked rejected is refused, and its reason is shown (see Reject a release set below).
-- **What's live:** the commit the real stack last applied, read from the cluster and named by its release set. The local `promoted` git tag should be on the same commit. If it isn't, a warning says so.
-- **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed.
-- **Sign and push:** needs a signing key (`gpg.format ssh` and `user.signingkey` set in this repo). The local `promoted` git tag moves to the release set as a signed tag, and only that tag is pushed to GitHub, which also uploads its commit if GitHub does not have it. The `release/*` and `rejected/*` tags stay local. Uncommitted changes in this folder never get in. `.sourceignore` keeps what Flux fetches to `base/` and `prod/`. If the push fails, the local tag has already moved, and the script says to push it by hand with `git push -f origin refs/tags/promoted`.
-- **Sync:** Flux fetches the `promoted` tag and applies its commit now, and the script waits up to 3 minutes until Flux has applied it and the web app is up.
+- **Release set:** the named release set is a `release/*` tag from `release/0.2.21` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired: sets before `0.2` have no web image left in the registry, and sets from `0.2.0` to `0.2.20` carry rejected marks on the set itself, from before a mark named a web version. A release set that holds a rejected web version is refused, and the reason is shown (see Reject a web version below).
+- **What's live:** the commit the real stack last applied, read from the cluster and named by its release set, and the set promoted before it, from the record of promotions. The local `live` git tag should be on the live commit. If it isn't, a warning says so. A release set whose web major is below the live set's is refused, because a web major is one-way: the browser refuses an older major, as its storage version is lower.
+- **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed. When the release set brings a new web major, a warning first says that every older-major web image and test image will be removed, and that no rollback can go back past it.
+- **Sign and push:** needs a signing key (`gpg.format ssh` and `user.signingkey` set in this repo). The local `live` git tag moves to the release set as a signed tag, and only that tag is pushed to GitHub, which also uploads its commit if GitHub does not have it. The `release/*`, `rejected/*` and `promoted/*` tags stay local. Uncommitted changes in this folder never get in. `.sourceignore` keeps what Flux fetches to `base/` and `prod/`. If the push fails, the local tag has already moved, and the script says to push it by hand with `git push -f origin refs/tags/live`.
+- **Sync:** Flux fetches the `live` tag and applies its commit now, and the script waits up to 3 minutes until Flux has applied it and the web app is up. The promotion is then recorded as a local annotated tag, `promoted/<n>`, one higher than the last, on the promoted commit, with the release set's name as its message. The moving `live` tag keeps no history, so this record is what names the set that was live before.
+- **Older images:** only after a new web major. Every web image and web test image with an older major is removed from the local registry, then the disk space is freed (see Image cleanup below).
+- **Rollback:** only after promoting a set older than the live one. It asks y/N whether to pin the promoted web version on `main` through `pin.sh`, with the fingerprint recorded in that release set, so later changes aren't tested with the web version rolled back from. Answering y starts that pin's pipeline run.
 
 A passing promotion ends with `Promotion passed`.
 
-Only `promote.sh` should move `promoted`. A `promoted` tag pushed another way must still be signed with a trusted key, or Flux refuses it and keeps running what it last applied.
+Only `promote.sh` should move `live`. A `live` tag pushed another way must still be signed with a trusted key, or Flux refuses it and keeps running what it last applied.
 
-To see what is live:
+> **Note: moving from the old `promoted` tag.** Older setups followed a tag named `promoted`. Before the first promotion with this script, put a signed `live` tag on the commit `promoted` points at and push it, apply the `calendar-notes-infra` change that makes the sync agent follow `live`, then delete `promoted` locally and on GitHub. git can't make `promoted/<n>` while a `promoted` tag exists.
+> ```sh
+> git tag -s live 'promoted^{commit}' -m "Promote <release set>"
+> git push origin refs/tags/live
+> git tag -d promoted
+> git push origin :refs/tags/promoted
+> ```
+
+To see what is live, and the promotions before it, newest first:
 ```sh
-git tag --points-at promoted
+git tag --points-at live
+git tag --list 'promoted/*' --sort=-version:refname -n1
 ```
 
 #### Rollback
 A rollback promotes an earlier release set again, and the sync agent applies it. Roll back when the health check fails after a promotion (see Health check below), or when the live version misbehaves. It starts no pipeline run, because the release set was already tested, and the app keeps the same address.
 
-1. Find the release set to go back to: the newest one below the live set in the list of release sets that isn't rejected. Release sets below `0.2` are retired, and rejected ones are skipped; `promote.sh` refuses both.
+1. Find the release set to go back to: the set that was live before, which `promote.sh` shows as "Live before", from the `promoted/<n>` tags. It is the last set that ran in the real stack, so it is known to work; a newer set that was never promoted may hold the same faulty web version. A set below the live web major, a retired set and a set with a rejected web version are refused.
    ```sh
-   git tag --points-at promoted
-   git tag --list 'release/*' --sort=-creatordate
-   git tag --list 'rejected/*' -n1
+   git tag --list 'promoted/*' --sort=-version:refname -n1
    ```
 2. Promote it by name, from `main`:
    ```sh
    ./scripts/promote.sh release/<version>
    ```
 3. Check the cluster's status again (see Check the cluster's status below).
-4. Judge the release set you rolled back from. If its web version was at fault, reject it (see Reject a release set below). If its config was at fault, leave it unmarked, so a config fix is tested with that web version, which `main` still holds.
+4. Judge the release set you rolled back from. If its web version was at fault, reject that web version (see Reject a web version below), and answer y when `promote.sh` offers to pin the promoted web version on `main`. If its config was at fault, leave it unmarked and answer n, so a config fix is tested with that web version, which `main` still holds.
 
-#### Reject a release set
-Reject a release set after a rollback, when its web version was at fault. A rejected release set stays in the list of release sets as a record, but `promote.sh` refuses it, so it is never chosen for a rollback. The mark is a second annotated tag, `rejected/<version>`, on the same commit as `release/<version>`, with the reason as its message:
+#### Reject a web version
+Reject a web version after a rollback, when it was at fault. The mark covers every release set that holds that web version, so `promote.sh` refuses them all, and none is chosen for a rollback; the release sets stay in the list as a record. A config fault gets no mark: it is fixed forward. The mark is an annotated tag, `rejected/<web version>`, with the reason as its message, on the commit of the set rolled back from:
 ```sh
-git tag -a rejected/<version> -m "<reason>" 'release/<version>^{}'
+git tag -a rejected/<web version> -m "<reason>" 'release/<release set rolled back from>^{}'
 ```
 
-Then set the web version on `main` back by hand to a good one, through a config change on a test branch, so later changes aren't tested with the faulty one. `pin.sh` does this, with the app's name and the good version and its fingerprint as named in that version's own release set (see Pinning an app version). Until then, every run tests with the faulty web version.
+Then set the web version on `main` back to a good one, so later changes aren't tested with the faulty one. `promote.sh` offers this after a rollback. To do it later, `pin.sh` does it by hand, with the app's name and the good version and its fingerprint as named in that version's own release set (see Pinning an app version). Until then, every run tests with the faulty web version.
 
-To list the rejected release sets with their reasons:
+To list the rejected web versions with their reasons:
 ```sh
 git tag --list 'rejected/*' -n1
 ```
 
 To undo a mark made by mistake:
 ```sh
-git tag -d rejected/<version>
+git tag -d rejected/<web version>
 ```
 
 #### Image cleanup
-Image cleanup only touches the app images, `calendar-notes-<app>`, and their test images, `calendar-notes-<app>-e2e`. Anything else in the registry is never removed. A test image stays as long as its app image does. Every version a release set names is always kept, because a rollback may pick any release set.
+Image cleanup only touches the app images, `calendar-notes-<app>`, and their test images, `calendar-notes-<app>-e2e`. Anything else in the registry is never removed. A test image stays as long as its app image does. Every version a release set names is kept, because a rollback may pick any release set, until a new web major is promoted: then every older-major web image and test image is removed, as no rollback can go back past it.
 
-It removes only the app versions this run tested, and only when their tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
+The pipeline removes only the app versions its run tested, and only when their tests failed. Every other version stays, including older versions that never got a release set. A passing run, a test stack that could not be made, a refused run or a stopped run removes nothing.
 
 Two versions can share one image: Docker's build cache gives a commit that leaves a built image unchanged the same image as an earlier version, and removing an image removes every version on it. This goes for test images too, such as when only the app changed. So each app's pipeline asks the registry before each push, and records in each test version's "Pin <app> version <version>" commit whether its image and test image are new (see the `calendar-notes-web` README, Test version). Image cleanup removes the failed image by the fingerprint (digest) on the `<App> image:` line of that commit, such as `Web image:`, and its test image by the one on the `<App> e2e image:` line. An image whose line says `Existing image reused (no cleanup needed)`, or that has no such line, such as a test version from before this wording, stays. When the removal fails, the stage fails and the disk space is not freed. A failed cleanup does not undo a release set already recorded. An image that a failed cleanup could not remove stays, and is not tried again by a later run.
+
+After a new web major is promoted, `promote.sh` removes every web image and web test image with an older major: it asks the registry for each version's fingerprint and removes each image once, as several versions can share one. When a removal fails, it tries the rest, then the step fails; the promotion itself has already passed.
+
+Both the pipeline and `promote.sh` reach the registry through the shared helpers in `scripts/lib/registry.sh`.
 
 Garbage collect removes only the layers that no image points to. It runs while no other `calendar-notes-gitops` run can start, but a `calendar-notes-web` push at the same moment could lose layers. If a pushed image then fails to pull, build a new version.
 
@@ -358,7 +371,7 @@ flux get kustomizations -A
 
 `True` under `READY` means the last sync was applied and the web app is up. `False` means the check failed, and the `MESSAGE` column says why.
 
-Flux runs the check again at each sync, which is every 10 minutes or whenever the promoted tag moves. To run it now:
+Flux runs the check again at each sync, which is every 10 minutes or whenever the live tag moves. To run it now:
 ```sh
 flux reconcile kustomization calendar-notes-prod --with-source
 ```

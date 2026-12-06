@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#
+# Helpers for the local image registry, shared by pipeline.sh and promote.sh: list a repository's versions, read a version's fingerprint, remove an image, and free the disk space of removed images.
+# Use it as: source scripts/lib/registry.sh   (from the repo folder, after the script moves there)
+# It needs curl, and Docker to free disk space. DOCKER can name another docker, such as a copy that is not on the PATH.
+# Its script conventions are in SCRIPTS.md.
+
+# The local image registry, the start of every app's repository name in it, and the container it runs in. An app's image is calendar-notes-<app>, and its test image calendar-notes-<app>-e2e.
+readonly registry="localhost:5001"
+readonly app_prefix="calendar-notes-"
+readonly registry_container="calendar-notes-registry"
+
+# The docker to use. DOCKER can name another one, such as a copy that is not on the PATH.
+readonly docker="${DOCKER:-docker}"
+
+# The manifest kinds an image can have. The registry answers with a version's fingerprint only for a kind it is asked for by name.
+readonly manifest_kinds="application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"
+
+# registry_versions: prints each version the registry holds for a repository, one per line, or nothing when it holds none.
+# The registry answers {"name":"<repository>","tags":["<version>",...]}; sed and tr keep only the versions, so no JSON tool is needed.
+# Use it as: registry_versions "<repository>"
+registry_versions() {
+  local repository=$1
+  curl -sf "http://$registry/v2/$repository/tags/list" | sed -nE 's/.*"tags":\[([^]]*)\].*/\1/p' | tr -d '"' | tr ',' '\n' | sed '/^$/d'
+}
+
+# registry_fingerprint: prints the fingerprint of one version of a repository, or nothing when the registry doesn't hold it.
+# Use it as: registry_fingerprint "<repository>" "<version>"
+registry_fingerprint() {
+  local repository=$1 version=$2
+  curl -sfI -H "Accept: $manifest_kinds" "http://$registry/v2/$repository/manifests/$version" | tr -d '\r' | sed -nE 's/^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*//p'
+}
+
+# registry_remove: removes one image from the registry by its repository and fingerprint. Every version on that image goes with it.
+# Use it as: registry_remove "<repository>" "<fingerprint>"
+registry_remove() {
+  local repository=$1 digest=$2
+  curl -sf -X DELETE "http://$registry/v2/$repository/manifests/$digest" > /dev/null || { echo "Could not remove $repository image $digest."; return 1; }
+  echo "Removed $repository image $digest."
+}
+
+# registry_free_space: frees the disk space of removed images, inside the registry's container.
+# It removes only the layers that no image points to, so every image that stays is kept.
+registry_free_space() {
+  "$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml > /dev/null || return 1
+  echo "Disk space freed."
+}

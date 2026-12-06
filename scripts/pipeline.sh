@@ -21,6 +21,9 @@ set -uo pipefail
 # Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
 cd "$(dirname "$0")/.."
 
+# The registry's address and helpers, shared with promote.sh.
+source scripts/lib/registry.sh
+
 readonly run_start=$SECONDS
 
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
@@ -49,13 +52,6 @@ readonly removal_file="$lock_dir/image-to-remove"
 # images_file lists the third-party images that the image scan checks, one per line.
 readonly images_file="$lock_dir/third-party-images"
 
-# The local image registry, the start of every app's repository name in it, and the container it runs in. An app's image is calendar-notes-<app>, and its test image calendar-notes-<app>-e2e.
-readonly registry="localhost:5001"
-readonly app_prefix="calendar-notes-"
-readonly registry_container="calendar-notes-registry"
-
-# The docker to use. DOCKER can name another one, such as a copy that is not on the PATH.
-readonly docker="${DOCKER:-docker}"
 
 # The branch this run checks. Only a test branch can run, and only a test branch moves main.
 readonly branch="$(git branch --show-current)"
@@ -433,27 +429,17 @@ pick_images() {
   while read -r app version; do pick_failed_images "$app" "$version"; done < "$failed_mark"
 }
 
-# remove_one: removes one image from the registry by its repository and fingerprint.
-# Use it as: remove_one "<repository>" "<fingerprint>"
-remove_one() {
-  local repository=$1 digest=$2
-  curl -sf -X DELETE "http://$registry/v2/$repository/manifests/$digest" > /dev/null || { echo "Could not remove $repository image $digest."; return 1; }
-  echo "Removed $repository image $digest."
-}
-
 # remove_images: removes every picked image, and does nothing when none was picked. It tries them all before it fails, so one that can't be removed doesn't keep the others.
 remove_images() {
   local repository digest result=0
-  while read -r repository digest; do remove_one "$repository" "$digest" || result=1; done < "$removal_file"
+  while read -r repository digest; do registry_remove "$repository" "$digest" || result=1; done < "$removal_file"
   return "$result"
 }
 
-# collect_garbage: frees the disk space of a removed image, inside the registry's container.
-# It removes only the layers that no image points to, so every image that stays is kept.
+# collect_garbage: frees the disk space of a removed image, when one was removed.
 collect_garbage() {
   [ -s "$removal_file" ] || { echo "Nothing was removed, so there is no disk space to free."; return 0; }
-  "$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml > /dev/null || return 1
-  echo "Disk space freed."
+  registry_free_space
 }
 
 ## Run end

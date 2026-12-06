@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 # A mock of curl in the script tests, which plays the test stack's address and the image registry. It records the call and passes.
-# A call that asks for the answer code ("%{http_code}") gets 200 (OK). A call that asks for the headers ("-sfI") gets a fingerprint.
+# A call that asks for the answer code ("%{http_code}") gets 200 (OK).
+# A call that asks for a version's headers ("-sfI ... /v2/<repository>/manifests/<version>") gets the fingerprint sha256:<repository>-<version>, so each version has its own, unless FAKE_SHARED_FINGERPRINT names one that every version shares.
+# A call for a repository's versions (".../v2/<repository>/tags/list") gets the versions in FAKE_REGISTRY_VERSIONS, a space-separated list, or none.
 echo "curl $*" >> "$FAKE_LOG"
 [[ "$*" == *"%{http_code}"* ]] && printf '200' && exit 0
-[[ " $* " == *" -sfI "* ]] && printf 'Docker-Content-Digest: sha256:package\r\n'
+url="${*: -1}"
+if [[ " $* " == *" -sfI "* && "$url" =~ /v2/([^/]+)/manifests/([^/]+)$ ]]; then
+  printf 'Docker-Content-Digest: %s\r\n' "${FAKE_SHARED_FINGERPRINT:-sha256:${BASH_REMATCH[1]}-${BASH_REMATCH[2]}}"
+fi
+if [[ "$url" =~ /v2/([^/]+)/tags/list$ ]]; then
+  tags=$(for v in ${FAKE_REGISTRY_VERSIONS:-}; do printf '"%s",' "$v"; done)
+  printf '{"name":"%s","tags":[%s]}' "${BASH_REMATCH[1]}" "${tags%,}"
+fi
 exit 0
