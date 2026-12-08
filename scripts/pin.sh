@@ -6,10 +6,10 @@
 #   Branch:  makes test/<app>-<version> from main. When this folder is clean, the branch is made here, and the folder switches to it. When it has uncommitted changes, the branch is made in a temporary worktree outside it instead, so this folder's files and branch stay as they are.
 #   Pin:     sets the app's image, calendar-notes-<app>, in base/kustomization.yaml to the version and its registry fingerprint, with "kustomize edit set image", so every stack runs exactly that build. Other apps' images stay as they are.
 #   Commit:  commits it as "chore: pin <app> version <version>", with the image lines in the message, which image cleanup reads. Git hooks are off for this commit, because this script starts the pipeline itself.
-#   Run:     in a clean folder, it starts this repo's pipeline on the test branch, the same way the git hooks do, and waits for it. The pipeline's result does not change this script's result. In a folder with uncommitted changes, it starts no run: the pin is made, but its pipeline is blocked until the folder is clean, and it ends with 2.
+#   Run:     in a clean folder, it starts this repo's pipeline on the test branch, the same way the git hooks do, and waits for it. After a failed run, the folder goes back to main and the test branch is kept, to look into, so the next pin can start its run. In a folder with uncommitted changes, it starts no run: the pin is made, but its pipeline is blocked until the folder is clean, and it ends with 2.
 #   Undo:    when the branch, pin or commit step fails, the folder goes back to the branch it was on, the worktree is removed, and the test branch is deleted, so nothing is left behind.
 #
-# It ends with 0 when the pin is made and its pipeline ran, 2 when the pin is made but its pipeline is blocked, and 1 when no pin is made.
+# It ends with 0 when the pin is made and its pipeline passed, 1 when no pin is made, 2 when the pin is made but its pipeline is blocked, 3 when its pipeline ran and the app's end-to-end tests failed, and 4 when its pipeline failed in any other way, such as a stopped cluster, with a warning naming where.
 # Use it as: ./scripts/pin.sh <app> <version> <fingerprint> "<image lines>"
 # It needs git and kustomize v5 or later. KUSTOMIZE, or pipeline.kustomize in this copy's git config, can name a copy that is not on the PATH.
 # Its script conventions are in SCRIPTS.md.
@@ -124,10 +124,29 @@ undo_pin() {
   return 1
 }
 
-# start_run: starts this repo's pipeline on the test branch this folder is on, through the same script the git hooks use, which takes the pipeline's settings from this copy's git config, and waits for it. Its result does not change this script's result.
+# start_run: starts this repo's pipeline on the test branch this folder is on, through the same script the git hooks use, which takes the pipeline's settings from this copy's git config, and waits for it. It ends with 0 when the run passed, 3 when the end-to-end tests failed, and 4 for any other failure. After a failed run, the folder goes back to main and the test branch is kept.
+# "tee" shows the run as it goes and keeps a copy, from which the warning takes the run's FAILED line. PIPESTATUS holds the run's own result, not tee's.
+# Use it as: start_run "<test branch>"
 start_run() {
-  ./.githooks/start-pipeline
-  return 0
+  local test_branch=$1 log result failed_line
+  log=$(mktemp) || return 4
+  ./.githooks/start-pipeline 2>&1 | tee "$log"
+  result=${PIPESTATUS[0]}
+  failed_line=$(grep '^FAILED: ' "$log" | tail -n 1)
+  rm -f "$log"
+  [ "$result" -eq 0 ] && return 0
+  back_to_main "$test_branch"
+  [ "$result" -eq 3 ] && echo "The end-to-end tests failed in calendar-notes-gitops's pipeline." && return 3
+  echo "WARNING: calendar-notes-gitops's pipeline failed, but not in the end-to-end tests: ${failed_line:-it was stopped before a FAILED line.}"
+  return 4
+}
+
+# back_to_main: switches this folder back to main after a failed run, so the next pin can start its run, and keeps the test branch to look into.
+# Use it as: back_to_main "<test branch>"
+back_to_main() {
+  local test_branch=$1
+  git switch --quiet main && echo "This folder is back on main. $test_branch is kept, to look into; delete it once done." && return 0
+  echo "WARNING: this folder could not switch back to main, so it is still on $test_branch. Switch it to main before the next pin."
 }
 
 # pin_here: pins the version in this folder, which is clean, then starts the pipeline.
@@ -136,7 +155,7 @@ pin_here() {
   local test_branch=$1 app=$2 version=$3 fingerprint=$4 note=$5
   write_pin "$test_branch" "$app" "$version" "$fingerprint" "$note" || undo_pin "$test_branch" || return 1
   echo "Pinned: branch $test_branch, $app version $version at $fingerprint."
-  start_run
+  start_run "$test_branch"
 }
 
 # pin_aside: pins the version through a worktree, because this folder can't run the pipeline now, and starts no run. It ends with 2: the pin is made, but its pipeline is blocked.

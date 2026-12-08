@@ -10,6 +10,7 @@
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
 #   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
+# It ends with 0 when the run passed, 3 when an app's end-to-end tests failed, and 1 or another code when it failed or was stopped in any other way.
 # Its script conventions are in SCRIPTS.md.
 
 ########################
@@ -493,10 +494,14 @@ owns_lock() {
 }
 
 # clean_up: runs when the pipeline ends, however it ends. It finishes a run that didn't reach its own image cleanup stage, then frees the lock. It only acts when this run holds the lock, so a run that found another going leaves that run alone.
+# When an app's tests failed, it ends the run with 3, so pin.sh can tell failed tests from any other failure. The failed mark is read before the lock folder that holds it is removed.
 clean_up() {
+  local tests_failed=no
   owns_lock || return 0
   [ -e "$cleanup_mark" ] || finish_failed_run
+  [ -s "$failed_mark" ] && tests_failed=yes
   rm -rf "$lock_dir"
+  [ "$tests_failed" = no ] || exit 3
 }
 
 ## Stages

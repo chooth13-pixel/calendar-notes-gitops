@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, the release set name, a pass that records no release set, and the image cleanup after failed end-to-end tests. The layout follows TESTS.md.
+# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, the release set name, a pass that records no release set, and the image cleanup and exit code after failed end-to-end tests. The layout follows TESTS.md.
 
 load helpers
 
@@ -136,6 +136,23 @@ setup() {
   assert_success
   run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web-e2e/manifests/sha256:beef" "$FAKE_LOG"
   assert_success
+}
+
+# GIVEN a new release web 0.2.1
+# WHEN the pipeline runs
+# AND the end-to-end tests fail
+# THEN it ends with 3, so pin.sh can tell failed tests from other failures
+@test "given a new release web 0.2.1, when the pipeline runs and the end-to-end tests fail, then it ends with 3, so pin.sh can tell failed tests from other failures" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_e2e_result 1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure 3
 }
 
 # GIVEN a new release web 0.2.1

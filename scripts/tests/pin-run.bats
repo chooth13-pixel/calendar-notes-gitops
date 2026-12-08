@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pin.sh: each test runs the script in a throwaway gitops repo, with a mock kustomize and a mock .githooks/start-pipeline. They check that a pin lands on its own test branch with the right commit, that it starts the pipeline in a clean folder and leaves it blocked in a folder with uncommitted changes, and that a pin that can't be made leaves nothing behind. The layout follows TESTS.md.
+# Behavioral tests for pin.sh: each test runs the script in a throwaway gitops repo, with a mock kustomize and a mock .githooks/start-pipeline. They check that a pin lands on its own test branch with the right commit, that it starts the pipeline in a clean folder and leaves it blocked in a folder with uncommitted changes, that a failed run says whether the end-to-end tests failed and puts the folder back on main, and that a pin that can't be made leaves nothing behind. The layout follows TESTS.md.
 
 load helpers
 
@@ -113,4 +113,50 @@ bats_test_function --description "given a fingerprint that is not a full sha256,
   assert_output "main"
   run git -C "$GITOPS" rev-parse --verify --quiet refs/heads/test/web-0.2.1
   assert_failure
+}
+
+# Feature: A failed run
+
+# GIVEN a clean folder on main
+# WHEN pin.sh pins web 0.2.1
+# AND the pipeline's end-to-end tests fail
+# THEN it ends with 3, saying the end-to-end tests failed
+# AND the folder is back on main
+# AND test/web-0.2.1 is kept
+@test "given a clean folder on main, when pin.sh pins web 0.2.1 and the pipeline's end-to-end tests fail, then it ends with 3, saying the end-to-end tests failed and the folder is back on main and test/web-0.2.1 is kept" {
+  # Arrange
+  export FAKE_PIPELINE_RESULT=3 FAKE_PIPELINE_FAILED='Integration run, at "Run the web tests in the test stack". The run stops here.'
+
+  # Act
+  run "$GITOPS/scripts/pin.sh" web 0.2.1 "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Web image: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (for cleanup purpose)"
+
+  # Assert
+  assert_failure 3
+  assert_output --partial "The end-to-end tests failed in calendar-notes-gitops's pipeline."
+  run git -C "$GITOPS" branch --show-current
+  assert_output "main"
+  run git -C "$GITOPS" rev-parse --verify --quiet refs/heads/test/web-0.2.1
+  assert_success
+}
+
+# GIVEN a clean folder on main
+# WHEN pin.sh pins web 0.2.1
+# AND the pipeline fails outside the end-to-end tests
+# THEN it ends with 4, with a warning that names where the pipeline failed
+# AND the folder is back on main
+# AND test/web-0.2.1 is kept
+@test "given a clean folder on main, when pin.sh pins web 0.2.1 and the pipeline fails outside the end-to-end tests, then it ends with 4, with a warning that names where the pipeline failed and the folder is back on main and test/web-0.2.1 is kept" {
+  # Arrange
+  export FAKE_PIPELINE_RESULT=1 FAKE_PIPELINE_FAILED='Integration run, at "Make the test stack". The run stops here.'
+
+  # Act
+  run "$GITOPS/scripts/pin.sh" web 0.2.1 "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Web image: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (for cleanup purpose)"
+
+  # Assert
+  assert_failure 4
+  assert_output --partial "WARNING: calendar-notes-gitops's pipeline failed, but not in the end-to-end tests: FAILED: Integration run, at \"Make the test stack\". The run stops here."
+  run git -C "$GITOPS" branch --show-current
+  assert_output "main"
+  run git -C "$GITOPS" rev-parse --verify --quiet refs/heads/test/web-0.2.1
+  assert_success
 }

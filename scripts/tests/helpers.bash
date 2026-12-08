@@ -22,6 +22,19 @@ isolate_git() {
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 }
 
+# make_fake_start_pipeline: writes a mock .githooks/start-pipeline that records its call and ends with FAKE_PIPELINE_RESULT, 0 (the run passed) by default. When FAKE_PIPELINE_FAILED is set, it first prints it as the run's FAILED line.
+# Use it as: make_fake_start_pipeline "<file>"
+make_fake_start_pipeline() {
+  local file=$1
+  cat > "$file" <<'SCRIPT'
+#!/usr/bin/env bash
+echo "start-pipeline on $(git branch --show-current)" >> "$FAKE_LOG"
+[ -z "${FAKE_PIPELINE_FAILED:-}" ] || echo "FAILED: $FAKE_PIPELINE_FAILED"
+exit "${FAKE_PIPELINE_RESULT:-0}"
+SCRIPT
+  chmod +x "$file"
+}
+
 # make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts and their shared scripts/lib/, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
@@ -38,7 +51,7 @@ make_gitops_repo() {
   mkdir "$dir/base" "$dir/prod" "$dir/test"
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
-  mkdir "$dir/.githooks" && printf '#!/usr/bin/env bash\necho "start-pipeline on $(git branch --show-current)" >> "$FAKE_LOG"\n' > "$dir/.githooks/start-pipeline" && chmod +x "$dir/.githooks/start-pipeline"
+  mkdir "$dir/.githooks" && make_fake_start_pipeline "$dir/.githooks/start-pipeline"
   git -C "$dir" add --all && git -C "$dir" commit --quiet --message "Start"
 }
 
