@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Helpers for the local image registry, shared by pipeline.sh and promote.sh: list a repository's versions, read a version's fingerprint, remove an image, and free the disk space of removed images.
+# Helpers for the local image registry, shared by pipeline.sh and promote.sh: list a repository's versions, read a version's fingerprint, remove an image or one version's name, and free the disk space of removed images.
 # Use it as: source scripts/lib/registry.sh   (from the repo folder, after the script moves there)
 # It needs curl, and Docker to free disk space. DOCKER can name another docker, such as a copy that is not on the PATH.
 # Its script conventions are in SCRIPTS.md.
@@ -39,9 +39,18 @@ registry_remove() {
   echo "Removed $repository image $digest."
 }
 
+# registry_remove_name: removes one version's name from a repository, and leaves its image, which an earlier version names too.
+# Use it as: registry_remove_name "<repository>" "<version>"
+registry_remove_name() {
+  local repository=$1 version=$2
+  curl -sf -X DELETE "http://$registry/v2/$repository/manifests/$version" > /dev/null || { echo "Could not remove the name $repository:$version."; return 1; }
+  echo "Removed the name $repository:$version. Its image stays."
+}
+
 # registry_free_space: frees the disk space of removed images, inside the registry's container.
-# It removes only the layers that no image points to, so every image that stays is kept.
+# It removes only the layers that no image points to, so every image that stays is kept. The registry logs every layer it looks at, so its log is shown only when it fails.
 registry_free_space() {
-  "$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml > /dev/null || return 1
+  local log
+  log=$("$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml 2>&1) || { printf '%s\n' "$log"; echo "Could not free the disk space."; return 1; }
   echo "Disk space freed."
 }

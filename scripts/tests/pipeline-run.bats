@@ -138,6 +138,29 @@ setup() {
   assert_success
 }
 
+# GIVEN a new release web 0.2.1 that reuses web 0.2.0's image and test image
+# WHEN the pipeline runs
+# AND the end-to-end tests fail
+# THEN image cleanup removes the names calendar-notes-web:0.2.1 and calendar-notes-web-e2e:0.2.1
+# AND it removes no image and no name of 0.2.0
+@test "given a new release web 0.2.1 that reuses web 0.2.0's image and test image, when the pipeline runs and the end-to-end tests fail, then image cleanup removes the names calendar-notes-web:0.2.1 and calendar-notes-web-e2e:0.2.1 and it removes no image and no name of 0.2.0" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: Existing image reused (no cleanup needed)\nWeb e2e image: Existing image reused (no cleanup needed)')"
+  stub_e2e_result 1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web/manifests/0.2.1" "$FAKE_LOG"
+  assert_success
+  run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web-e2e/manifests/0.2.1" "$FAKE_LOG"
+  assert_success
+  run grep -E "DELETE .*/manifests/(sha256:|0\.2\.0$)" "$FAKE_LOG"
+  assert_failure
+}
+
 # GIVEN a new release web 0.2.1
 # WHEN the pipeline runs
 # AND the end-to-end tests fail

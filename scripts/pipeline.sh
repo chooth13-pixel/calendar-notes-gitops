@@ -8,7 +8,7 @@
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
-#   Image cleanup:       removes the image and the test image of each app version whose tests failed in this run, by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new and no release set names the version. Then it frees their disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
+#   Image cleanup:       frees each app version whose tests failed in this run, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
 # It ends with 0 when the run passed, 3 when an app's end-to-end tests failed, and 1 or another code when it failed or was stopped in any other way.
 # Its script conventions are in SCRIPTS.md.
@@ -49,7 +49,7 @@ readonly lock_dir="${TMPDIR:-/tmp}/calendar-notes-integration.lock"
 
 # Files in the lock, so each lasts only as long as the run that holds it.
 # failed_mark names each app and version whose tests failed in this run, one "<app> <version>" per line. cleanup_mark shows image cleanup has started.
-# removal_file holds each image image cleanup removes, one "<repository> <fingerprint>" per line, and is empty when none goes.
+# removal_file holds each image or name image cleanup removes, one "<repository> <fingerprint>" or "<repository> <version>" per line, and is empty when none goes.
 readonly failed_mark="$lock_dir/failed-version"
 readonly cleanup_mark="$lock_dir/cleanup-started"
 readonly removal_file="$lock_dir/image-to-remove"
@@ -420,12 +420,12 @@ recorded_line() {
   git log -1 --format=%B -E --grep="^(chore: pin|Pin) $app version ${version//./\\.}\$" | grep -m 1 "^$label: "
 }
 
-# image_stays_reason: prints why the image with this image line stays, or nothing when it goes. Only a new image, with its fingerprint, goes.
+# image_stays_reason: prints why the image with this image line stays whole, or nothing when it goes. A new image, with its fingerprint, goes; a reused one loses only the failed version's name (see keep_or_mark).
 # Use it as: image_stays_reason "<image line>" "<label>"
 image_stays_reason() {
   local line=$1 label=$2
   [ -z "$line" ] && echo "no \"$label\" line was recorded for it" && return 0
-  [ "$line" = "$label: Existing image reused (no cleanup needed)" ] && echo "it reuses an image an earlier version has too" && return 0
+  [ "$line" = "$label: Existing image reused (no cleanup needed)" ] && return 0
   [[ "$line" == "$label: sha256:"* ]] || echo "its \"$label\" line is not one this script knows (\"$line\")"
 }
 
@@ -437,13 +437,14 @@ line_fingerprint() {
   echo "${after_label%% *}"
 }
 
-# keep_or_mark: says why one image of the failed version stays, or adds its repository and fingerprint to the removal file.
+# keep_or_mark: says why one image of the failed version stays, or adds to the removal file its repository and either its fingerprint, for a new image, or the version, for a reused one, whose image an earlier version still names.
 # Use it as: keep_or_mark "<app>" "<version>" "<label>" "<repository>"
 keep_or_mark() {
   local app=$1 version=$2 label=$3 repository=$4 line reason
   line=$(recorded_line "$app" "$version" "$label")
   reason=$(image_stays_reason "$line" "$label")
   [ -n "$reason" ] && echo "$app version $version failed, but $reason, so $repository:$version stays." && return 0
+  [ "$line" = "$label: Existing image reused (no cleanup needed)" ] && echo "$repository $version" >> "$removal_file" && echo "$app version $version failed and reuses an image an earlier version has too, so only its name, $repository:$version, will be removed." && return 0
   echo "$repository $(line_fingerprint "$line" "$label")" >> "$removal_file" && echo "$app version $version failed and made a new image, $repository:$version ($(line_fingerprint "$line" "$label")), which will be removed."
 }
 
@@ -466,10 +467,16 @@ pick_images() {
   while read -r app version; do pick_failed_images "$app" "$version"; done < "$failed_mark"
 }
 
-# remove_images: removes every picked image, and does nothing when none was picked. It tries them all before it fails, so one that can't be removed doesn't keep the others.
+# remove_images: removes every picked image or name, and does nothing when none was picked. A fingerprint removes the image, and a version removes only that name. It tries them all before it fails, so one that can't be removed doesn't keep the others.
 remove_images() {
-  local repository digest result=0
-  while read -r repository digest; do registry_remove "$repository" "$digest" || result=1; done < "$removal_file"
+  local repository reference result=0
+  while read -r repository reference; do
+    if [[ "$reference" == sha256:* ]]; then
+      registry_remove "$repository" "$reference" || result=1
+    else
+      registry_remove_name "$repository" "$reference" || result=1
+    fi
+  done < "$removal_file"
   return "$result"
 }
 

@@ -122,8 +122,8 @@ bats_test_function --description "given a fingerprint that is not a full sha256,
 # AND the pipeline's end-to-end tests fail
 # THEN it ends with 3, saying the end-to-end tests failed
 # AND the folder is back on main
-# AND test/web-0.2.1 is kept
-@test "given a clean folder on main, when pin.sh pins web 0.2.1 and the pipeline's end-to-end tests fail, then it ends with 3, saying the end-to-end tests failed and the folder is back on main and test/web-0.2.1 is kept" {
+# AND test/web-0.2.1 is deleted
+@test "given a clean folder on main, when pin.sh pins web 0.2.1 and the pipeline's end-to-end tests fail, then it ends with 3, saying the end-to-end tests failed and the folder is back on main and test/web-0.2.1 is deleted" {
   # Arrange
   export FAKE_PIPELINE_RESULT=3 FAKE_PIPELINE_FAILED='Integration run, at "Run the web tests in the test stack". The run stops here.'
 
@@ -136,7 +136,7 @@ bats_test_function --description "given a fingerprint that is not a full sha256,
   run git -C "$GITOPS" branch --show-current
   assert_output "main"
   run git -C "$GITOPS" rev-parse --verify --quiet refs/heads/test/web-0.2.1
-  assert_success
+  assert_failure
 }
 
 # GIVEN a clean folder on main

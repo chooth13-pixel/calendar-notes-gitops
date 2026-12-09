@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A mock of docker in the script tests. It records the call and passes.
 # "run" starts a test image, and ends with FAKE_E2E_RESULT: 0 (the tests pass) by default, 1 when they fail.
+# "exec" plays the registry's garbage-collect: it writes a log line to the error stream, as the real one does, and ends with FAKE_GC_RESULT, 0 by default.
 echo "docker $*" >> "$FAKE_LOG"
 [ "$1" = "run" ] && exit "${FAKE_E2E_RESULT:-0}"
+[ "$1" = "exec" ] && echo "garbage-collect log line" >&2 && exit "${FAKE_GC_RESULT:-0}"
 exit 0
