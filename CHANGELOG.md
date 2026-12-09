@@ -2,6 +2,16 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.13 (2026-12-09)
+
+### Added
+
+- Free a failed version's registry names and test branch, and quiet the disk clean-up
+
+### Other
+
+- Pin web version 1.0.13 (chore)
+
 ## release/1.0.12 (2026-12-09)
 
 ### Other
