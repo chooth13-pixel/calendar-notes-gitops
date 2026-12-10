@@ -2,6 +2,16 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.15 (2026-12-10)
+
+### Added
+
+- Add a check-only pin, refuse a pin in an unfinished folder, and free a test version after any failed run
+
+### Other
+
+- Pin web version 1.0.15 (chore)
+
 ## release/1.0.14 (2026-12-10)
 
 ### Other
