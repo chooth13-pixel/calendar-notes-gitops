@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "urn:calendar-notes-gitops:vex:third-party-images",
   "author": "calendar-notes-gitops maintainers",
-  "timestamp": "2026-12-05T12:00:00Z",
-  "version": 6,
+  "timestamp": "2026-12-10T12:00:00Z",
+  "version": 7,
   "statements": [
     {
       "vulnerability": {
@@ -112,6 +112,24 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "zstd leaks leftover memory into the output of crafted compressed data. The log reader decompresses nothing: lines arrive as plain syslog text from nginx in the same pod."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-136270"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libc6@2.41-12%2Bdeb13u5"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "glibc uses the OUTPUT_CHARSET environment variable without sanitizing it. In the log reader and log collector containers, every environment variable comes from this project's own manifests and chart values, and Fluent Bit takes no input that can change its environment, so an attacker can't set it. Fixed in Debian's 2.41-12+deb13u6, not yet in a Fluent Bit image."
     }
   ]
 }
