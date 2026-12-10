@@ -338,7 +338,7 @@ main_web_version() {
   git show "main:base/kustomization.yaml" | awk -v image="$registry/${app_prefix}web" '/name:/ { web = ($NF == image) } /newTag:/ && web { print $NF; exit }'
 }
 
-# offer_pin: after a rollback to an older set, asks y/N whether to pin its web version on main through pin.sh, so later changes aren't tested with the web version rolled back from. Anything but y, or no terminal to ask in, pins nothing. pin.sh ends with 2 when its run waits for a clean folder, which still counts as pinned.
+# offer_pin: after a rollback to an older set, asks y/N whether to pin its web version on main through pin.sh, so later changes aren't tested with the web version rolled back from. Anything but y, or no terminal to ask in, pins nothing.
 # Use it as: offer_pin "<release set>"
 offer_pin() {
   local release_version=$1 web_version fingerprint answer="" result

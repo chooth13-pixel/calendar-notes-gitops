@@ -8,9 +8,9 @@
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
-#   Image cleanup:       frees each app version whose tests failed in this run, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
+#   Image cleanup:       frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
-# It ends with 0 when the run passed, 3 when an app's end-to-end tests failed, and 1 or another code when it failed or was stopped in any other way.
+# It ends with 0 when the run passed, 3 when an app's end-to-end tests failed or a run on a test version failed in any way, and 1 or another code when any other run failed or was stopped.
 # Its script conventions are in SCRIPTS.md.
 
 ########################
@@ -457,13 +457,13 @@ pick_failed_images() {
   keep_or_mark "$app" "$version" "$(app_label "$app") e2e image" "$app_prefix$app-e2e"
 }
 
-# pick_images: writes to the removal file the images of each app version whose tests failed in this run, when they go.
+# pick_images: writes to the removal file the images of each app version that failed in this run, when they go.
 # Otherwise the file stays empty, and nothing is removed. With no failed version, nothing is looked up.
 pick_images() {
   local app version
   # wipe the file, or creates it if it doesn't exist yet
   : > "$removal_file"
-  [ -s "$failed_mark" ] || { echo "No app failed its tests in this run, so nothing is removed."; return 0; }
+  [ -s "$failed_mark" ] || { echo "No app version failed in this run, so nothing is removed."; return 0; }
   while read -r app version; do pick_failed_images "$app" "$version"; done < "$failed_mark"
 }
 
@@ -488,9 +488,20 @@ collect_garbage() {
 
 ## Run end
 
-# finish_failed_run: runs image cleanup for a run that failed or was stopped before its own image cleanup stage, then says the run did not pass, so image cleanup's own PASSED line isn't read as the run's result.
+# mark_test_version: adds the app version this run was testing to the failed versions, when the run is on a test version, whose newest commit is its "chore: pin <app> version <version>" commit, so image cleanup frees it whatever stage failed. A config or pipeline change pins no new version, so it adds nothing.
+mark_test_version() {
+  local subject app version
+  subject=$(git log -1 --format=%s)
+  [[ "$subject" =~ ^chore:\ pin\ ([a-z][a-z0-9-]*)\ version\ ([^ ]+)$ ]] || return 0
+  app=${BASH_REMATCH[1]}
+  version=${BASH_REMATCH[2]}
+  grep -qxF "$app $version" "$failed_mark" 2> /dev/null || echo "$app $version" >> "$failed_mark"
+}
+
+# finish_failed_run: marks the test version as failed, runs image cleanup for a run that failed or was stopped before its own image cleanup stage, then says the run did not pass, so image cleanup's own PASSED line isn't read as the run's result.
 # Image cleanup runs in a subshell "( )", so a failure in it ends only the subshell, and the rest still runs.
 finish_failed_run() {
+  mark_test_version
   ( run_stage "Image cleanup" image_cleanup )
   printf '\n%s\n' "Pipeline failed or was stopped ($((SECONDS - run_start))s). See the FAILED line above, if any."
 }
@@ -501,7 +512,7 @@ owns_lock() {
 }
 
 # clean_up: runs when the pipeline ends, however it ends. It finishes a run that didn't reach its own image cleanup stage, then frees the lock. It only acts when this run holds the lock, so a run that found another going leaves that run alone.
-# When an app's tests failed, it ends the run with 3, so pin.sh can tell failed tests from any other failure. The failed mark is read before the lock folder that holds it is removed.
+# When an app's tests failed, or a run on a test version failed in any way, it ends the run with 3, so pin.sh can tell that the version was freed. The failed mark is read before the lock folder that holds it is removed.
 clean_up() {
   local tests_failed=no
   owns_lock || return 0

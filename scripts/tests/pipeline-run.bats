@@ -180,6 +180,48 @@ setup() {
 
 # GIVEN a new release web 0.2.1
 # WHEN the pipeline runs
+# AND it fails outside the end-to-end tests, as when the test image can't start
+# THEN image cleanup removes its image from the registry
+# AND image cleanup removes its test image from the registry
+# AND it ends with 3, as when the end-to-end tests fail
+@test "given a new release web 0.2.1, when the pipeline runs and it fails outside the end-to-end tests, as when the test image can't start, then image cleanup removes its image from the registry and image cleanup removes its test image from the registry and it ends with 3, as when the end-to-end tests fail" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_e2e_result 125
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure 3
+  run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web/manifests/sha256:feed" "$FAKE_LOG"
+  assert_success
+  run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web-e2e/manifests/sha256:beef" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN release set 0.1.0 for web 0.1.0 and a test branch changing the real stack's config
+# WHEN the pipeline runs
+# AND it fails, as when the test image can't start
+# THEN image cleanup removes no image
+@test "given release set 0.1.0 for web 0.1.0 and a test branch changing the real stack's config, when the pipeline runs and it fails, as when the test image can't start, then image cleanup removes no image" {
+  # Arrange
+  set_release_set 0.1.0 0.1.0
+  set_config_branch test/config
+  stub_e2e_result 125
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure
+  run grep --fixed-strings "curl -sf -X DELETE http://localhost:5001/v2/" "$FAKE_LOG"
+  assert_failure
+}
+
+# GIVEN a new release web 0.2.1
+# WHEN the pipeline runs
 # AND the end-to-end tests pass
 # THEN image cleanup removes no image
 @test "given a new release web 0.2.1, when the pipeline runs and the end-to-end tests pass, then image cleanup removes no image" {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Checks that this folder can take a test version: it has a main branch, and no uncommitted changes, because pin.sh writes each test version in this folder. It changes nothing.
-# pin.sh runs it before each pin: in a clean folder it pins here and runs the pipeline, and otherwise it pins through a worktree and leaves the pipeline blocked, with this script's reason.
+# pin.sh runs it before each pin, and refuses the pin with this script's reason when it fails. pin.sh --check runs only this script, so an app's pipeline can ask before it builds anything.
 #
 # Use it as: ./scripts/main-check.sh
 # Its script conventions are in SCRIPTS.md.
