@@ -2,6 +2,14 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.28 (2026-12-11)
+
+### Other
+
+- Fail the run when the test version passes its load-time budget (ci)
+- Fail the run when the test version's script passes its size budget (ci)
+- Pin web version 1.0.28 (chore)
+
 ## release/1.0.27 (2026-12-11)
 
 ### Other
