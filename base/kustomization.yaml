@@ -9,4 +9,4 @@ resources:
 images:
 - digest: sha256:8861ffd68a2931ee3bdbbf930ae3218044712307f6f9f560d6bcbe367442e7e5
   name: localhost:5001/calendar-notes-web
-  newTag: 1.0.28
+  newTag: 1.0.29
