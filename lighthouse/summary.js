@@ -13,8 +13,19 @@ const reports = fs
 
 const middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
+// A "resource-summary:<type>:size" assertion has no audit of its own: Lighthouse reads the bytes downloaded for that type of file from the resource-summary audit's list.
+const measure = (report, assertion) => {
+  const [audit, resourceType] = assertion.split(':');
+  if (audit !== 'resource-summary') {
+    return { value: report.audits[assertion].numericValue, unit: report.audits[assertion].numericUnit };
+  }
+  const item = report.audits[audit].details.items.find((entry) => entry.resourceType === resourceType);
+  return { value: item.transferSize, unit: 'byte' };
+};
+
 for (const [audit, [, { maxNumericValue }]] of Object.entries(assertions)) {
-  const unit = reports[0].audits[audit].numericUnit;
-  const value = middle(reports.map((report) => report.audits[audit].numericValue));
+  const measures = reports.map((report) => measure(report, audit));
+  const { unit } = measures[0];
+  const value = middle(measures.map((entry) => entry.value));
   console.log(`${audit}: ${Math.round(value)} ${unit}, limit ${maxNumericValue} ${unit} (middle of ${reports.length} runs)`);
 }

@@ -281,15 +281,16 @@ Reference: https://trivy.dev/latest/docs/configuration/filtering/
 
 After the end-to-end tests pass, the integration run checks how fast the web app loads, so a slower first load can't slip in unnoticed. It runs after them, so a broken page fails with a clear test message rather than as a missing number. In a fresh test stack, Docker starts the Lighthouse image on the cluster's network, with the `lighthouse/` folder mounted read-only. Lighthouse loads the page 3 times on its default phone-like slow network, with a slowed processor, and judges each number on the middle of the 3 results, so one slow run on a busy machine doesn't fail the run. The log shows each number's middle result next to its limit. A number over its limit fails the run, naming that number, and a failed run on a test version fails the app's own run too.
 
-| Number                                     | Lighthouse name            | Limit              |
-| ------------------------------------------ | -------------------------- | ------------------ |
-| Time until the first text or image shows   | `first-contentful-paint`   | 1.8 s (`1800`)     |
-| Time until the largest text or image shows | `largest-contentful-paint` | 2.5 s (`2500`)     |
-| Total size downloaded on the first load    | `total-byte-weight`        | 150 KiB (`153600`) |
+| Number                                     | Lighthouse name                | Limit              |
+| ------------------------------------------ | ------------------------------ | ------------------ |
+| Time until the first text or image shows   | `first-contentful-paint`       | 1.8 s (`1800`)     |
+| Time until the largest text or image shows | `largest-contentful-paint`     | 2.5 s (`2500`)     |
+| Total size downloaded on the first load    | `total-byte-weight`            | 150 KiB (`153600`) |
+| Size of the scripts downloaded             | `resource-summary:script:size` | 120 KiB (`122880`) |
 
 The Lighthouse image is built by the pipeline on this machine, in the Third-party image scan stage, from `lighthouse/Dockerfile`, and is never pushed. It holds only Node, a pinned Lighthouse CI version and Debian's Chromium, because the public Lighthouse CI image sits on an older Debian with tools the check never uses, and its scan shows many high findings with no fix. It is rebuilt once a day, so the first run each day picks up Debian's newest fixes, and only the latest build is kept. Its scan stops the run only on high and critical findings with a fix, as the web test image's scan does, because building again picks up a fix. To move to a newer Lighthouse CI, change its version in the Dockerfile.
 
-The two times are Google's "good" marks for these measures. To change a limit, edit its `maxNumericValue` in `lighthouse/web.json`: milliseconds for the times, bytes for the size. `numberOfRuns` there sets how many times the page loads. The reports stay inside the container and go with it; nothing is uploaded.
+The two times are Google's "good" marks for these measures. The script limit is about 15% over the web app's script when it was set, so normal features fit but a heavy new library stops the run. Both sizes are measured as nginx sends the files, compressed, so they follow any change to its compression. To change a limit, edit its `maxNumericValue` in `lighthouse/web.json`: milliseconds for the times, bytes for the sizes. `numberOfRuns` there sets how many times the page loads. The reports stay inside the container and go with it; nothing is uploaded.
 
 Reference: https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/configuration.md
 
