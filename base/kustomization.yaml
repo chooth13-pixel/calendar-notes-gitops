@@ -7,6 +7,6 @@ resources:
   # The one exact version of each app every stack runs, with its registry fingerprint, so every stack runs exactly that build. Never use "latest" here. An app is any image named localhost:5001/calendar-notes-<app>.
   # pin.sh changes both lines of an app's entry when its pipeline offers a new version.
 images:
-- digest: sha256:e97c89ae2814b228b3627eb7c6bdf87cc52b2cab77c6058aaea83f7e61026594
+- digest: sha256:a418cd8165deac9e16d76561b52b0f65875b0709b76da0c438c291e23bf57077
   name: localhost:5001/calendar-notes-web
-  newTag: 1.0.24
+  newTag: 1.0.25
