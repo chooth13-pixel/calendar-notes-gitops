@@ -152,6 +152,13 @@ stub_e2e_result() {
   export FAKE_E2E_RESULT="$code"
 }
 
+# stub_budget_result: sets the exit code of the load-time budget check that the mock docker runs from the Lighthouse image: 0 when every number is within its limit, 1 when one is over.
+# Use it as: stub_budget_result <code>
+stub_budget_result() {
+  local code=$1
+  export FAKE_BUDGET_RESULT="$code"
+}
+
 # set_config_branch: makes a test branch from main in the throwaway gitops repo, and commits a change to the real stack's config in prod/, as a person does for an app config change.
 # Use it as: set_config_branch "<name>"
 set_config_branch() {

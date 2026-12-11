@@ -5,8 +5,8 @@
 #   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, main has not moved past it, and every commit on the branch has a typed message (scripts/commit-message.sh).
 #   Desired-state check: the script tests pass, which fail when bats is missing. Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
-#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
-#   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. It needs PIPELINE_KUBECONFIG and Docker.
+#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
+#   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. Then, in another fresh test stack, the Lighthouse image checks the web app's load-time budget (lighthouse/web.json). It needs PIPELINE_KUBECONFIG and Docker.
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
 #   Image cleanup:       frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
@@ -43,6 +43,10 @@ readonly vex_file="vex.openvex.json"
 # The cluster's Docker network, which kind makes, and the test stack's address on it: its node port on the cluster's node, as the test stack sets it. A test image runs in its own container, where localhost is the container itself, so it reaches the test stack through the cluster's network instead of this machine's localhost:8081.
 readonly cluster_network="kind"
 readonly test_address="http://calendar-notes-control-plane:30081"
+
+# The image that checks the web app's load-time budget, which the pipeline builds on this machine from the Dockerfile in its folder, with the folder's settings and scripts mounted when it runs. It is never pushed, so it keeps one local name.
+readonly lighthouse_image="calendar-notes-lighthouse:local"
+readonly lighthouse_folder="lighthouse"
 
 # The lock that keeps pipeline runs one at a time. It lives in the system's temp folder, outside the repos.
 readonly lock_dir="${TMPDIR:-/tmp}/calendar-notes-integration.lock"
@@ -202,6 +206,22 @@ check_findings() {
   done < "$images_file"
   return "$result"
 }
+
+# build_lighthouse: builds the Lighthouse image from its folder, with the day's date, so the first build each day picks up the newest fixes, and later builds that day reuse it.
+build_lighthouse() {
+  "$docker" build --pull --build-arg "UPGRADE_DAY=$(date +%F)" -t "$lighthouse_image" "$lighthouse_folder"
+}
+
+# drop_old_lighthouse: removes older builds of the Lighthouse image, which a new build leaves without a name, so only the latest stays on this machine.
+drop_old_lighthouse() {
+  "$docker" image prune --force --filter "label=calendar-notes.image=lighthouse"
+}
+
+# scan_lighthouse: scans the Lighthouse image for high and critical findings, and fails only on those with a fix, because this pipeline builds the image and can pick up a fix by building again, as the web test image's scan does.
+scan_lighthouse() {
+  "$trivy" image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$lighthouse_image"
+}
+
 ## Integration run
 
 # check_setting: fails, with a message, when the named setting is empty.
@@ -253,6 +273,12 @@ test_apps() {
   while read -r app version fingerprint; do
     step "$stage_name" "Run the $app tests in the test stack" run_tests_marked "$app" "$version" < /dev/null
   done <<< "$(pinned_apps)"
+}
+
+# check_budget: loads the web app in a fresh test stack with the Lighthouse image, and fails when First Contentful Paint, Largest Contentful Paint or the first-load size is over its limit in lighthouse/web.json. It runs after the end-to-end tests, so a broken page fails with a clear test message instead of a missing number.
+# The settings folder is mounted read-only, and "--ipc=host" gives Chrome the shared memory it needs, as for the end-to-end tests.
+check_budget() {
+  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$PWD/$lighthouse_folder:/budget:ro" "$lighthouse_image" /budget/check.sh "$test_address/"
 }
 
 ## Release set
@@ -549,6 +575,9 @@ third_party_scan() {
   local stage_name=$1
   step "$stage_name" "List the third-party images" list_images
   step "$stage_name" "Scan the images, high and critical findings" check_findings
+  step "$stage_name" "Build the Lighthouse image" build_lighthouse
+  step "$stage_name" "Remove older Lighthouse builds" drop_old_lighthouse
+  step "$stage_name" "Scan the Lighthouse image, high and critical findings with a fix" scan_lighthouse
 }
 
 # Use it as: run_stage "<name>" integration_run
@@ -557,6 +586,7 @@ integration_run() {
   step "$stage_name" "Check the settings" check_settings
   step "$stage_name" "Find the apps" show_apps
   test_apps "$stage_name"
+  step "$stage_name" "Check the web load-time budget" check_budget
 }
 
 # release_set: records a new release set when the app changed from main, unless this commit already has one, such as on a re-run. Main moves forward either way.
