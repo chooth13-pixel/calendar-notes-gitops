@@ -2,6 +2,12 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.33+config.1 (2026-12-14)
+
+### Added
+
+- Serve the test stack over https
+
 ## release/1.0.33 (2026-12-12)
 
 ### Other
