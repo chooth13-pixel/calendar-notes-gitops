@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, the release set name, a pass that records no release set, the image cleanup and exit code after failed end-to-end tests, and that a broken load-time budget fails the run. The layout follows TESTS.md.
+# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, that a missing https certificate or trust store stops the run before any test stack is made, the release set name, a pass that records no release set, the image cleanup and exit code after failed end-to-end tests, and that a broken load-time budget fails the run. The layout follows TESTS.md.
 
 load helpers
 
@@ -100,8 +100,9 @@ setup() {
 
 # GIVEN a test branch pinning web 0.2.1
 # WHEN the pipeline runs
-# THEN the web 0.2.1 test image runs against the test stack on the cluster's network
-@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the web 0.2.1 test image runs against the test stack on the cluster's network" {
+# THEN the trust store is made from the certificate, mounted read-only
+# AND the web 0.2.1 test image runs against the test stack's https address on the cluster's network, with the trust store where its browser looks
+@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the trust store is made from the certificate, mounted read-only, and the web 0.2.1 test image runs against the test stack's https address on the cluster's network, with the trust store where its browser looks" {
   # Arrange
   set_release_set 0.2.4 0.2.0
   set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
@@ -111,8 +112,54 @@ setup() {
   run "$GITOPS/scripts/pipeline.sh"
 
   # Assert
-  run grep --fixed-strings --line-regexp "docker run --rm --init --ipc=host --network kind -e BASE_URL=http://calendar-notes-control-plane:30081 localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
+  local store="$TMPDIR/calendar-notes-integration.lock/trust-store"
+  run grep --fixed-strings "docker run --rm --user root -v $store:/store -v $PIPELINE_CERTIFICATE:/certs/calendar-notes.crt:ro calendar-notes-lighthouse:local sh -c certutil" "$FAKE_LOG"
   assert_success
+  run grep --fixed-strings --line-regexp "docker run --rm --init --ipc=host --network kind -v $store:/root/.pki/nssdb -e BASE_URL=https://calendar-notes-control-plane:30081 localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN a test branch pinning web 0.2.1
+# AND PIPELINE_CERTIFICATE names a file that is not there
+# WHEN the pipeline runs
+# THEN the run fails at the settings check, naming the missing certificate
+# AND no test stack is made
+@test "given a test branch pinning web 0.2.1 and PIPELINE_CERTIFICATE names a file that is not there, when the pipeline runs, then the run fails at the settings check, naming the missing certificate, and no test stack is made" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
+  export PIPELINE_CERTIFICATE="$BATS_TEST_TMPDIR/missing.crt"
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure
+  assert_line --partial "PIPELINE_CERTIFICATE names $PIPELINE_CERTIFICATE, which is not a file."
+  assert_line 'FAILED: Integration run, at "Check the settings". The run stops here.'
+  run grep --fixed-strings "kubectl" "$FAKE_LOG"
+  refute_output --partial "apply -k test"
+}
+
+# GIVEN a test branch pinning web 0.2.1
+# WHEN the pipeline runs
+# AND the trust store can't be made
+# THEN the run fails at the trust store step
+# AND no test stack is made
+@test "given a test branch pinning web 0.2.1, when the pipeline runs and the trust store can't be made, then the run fails at the trust store step and no test stack is made" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
+  export FAKE_TRUST_STORE_RESULT=1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure
+  assert_line "FAILED: Integration run, at \"Make the test browsers' trust store\". The run stops here."
+  run grep --fixed-strings "kubectl" "$FAKE_LOG"
+  refute_output --partial "apply -k test"
 }
 
 # Feature: Load-time budget

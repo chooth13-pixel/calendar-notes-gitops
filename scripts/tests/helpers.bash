@@ -59,8 +59,8 @@ make_gitops_repo() {
 set_up_repos() {
   isolate_git
   export GITOPS="$BATS_TEST_TMPDIR/gitops"
-  export PIPELINE_KUBECONFIG="$BATS_TEST_TMPDIR/kubeconfig" TMPDIR="$BATS_TEST_TMPDIR/tmp"
-  touch "$PIPELINE_KUBECONFIG" && mkdir "$TMPDIR"
+  export PIPELINE_KUBECONFIG="$BATS_TEST_TMPDIR/kubeconfig" PIPELINE_CERTIFICATE="$BATS_TEST_TMPDIR/calendar-notes.crt" TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  touch "$PIPELINE_KUBECONFIG" "$PIPELINE_CERTIFICATE" && mkdir "$TMPDIR"
   make_gitops_repo "$GITOPS"
   set_up_origin_and_signing
 }

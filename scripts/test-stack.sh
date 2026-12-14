@@ -2,7 +2,7 @@
 #
 # Runs one command inside a fresh, throwaway test stack.
 #
-#   PIPELINE_KUBECONFIG=<key-file> ./scripts/test-stack.sh <command> <arguments>
+#   PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/test-stack.sh <command> <arguments>
 #
 # 1. Wipes any test stack left over from an earlier run that was killed.
 # 2. Creates the test stack and waits for every app in it to be up.
@@ -29,20 +29,27 @@ if [ -z "${PIPELINE_KUBECONFIG:-}" ]; then
 fi
 readonly kubeconfig="$PIPELINE_KUBECONFIG"
 
+# The https certificate the proxy serves, made by hand (see README, Pipeline). The address check below trusts it, as this machine's own trust store may not be one that curl reads.
+if [ -z "${PIPELINE_CERTIFICATE:-}" ]; then
+  echo "PIPELINE_CERTIFICATE is not set. Name the https certificate in it (calendar-notes.crt, never its key; see README, Pipeline)." >&2
+  exit 2
+fi
+readonly certificate="$PIPELINE_CERTIFICATE"
+
 # Always this project's cluster, as named in the key file.
 readonly context="kind-calendar-notes"
 
-# The test stack's address on this machine. Node port 30081 is mapped to it by the cluster that calendar-notes-infra builds.
-readonly test_address="http://localhost:8081"
+# The test stack's address on this machine: the proxy's https node port 30081, which the cluster that calendar-notes-infra builds maps here, and which the test stack's route joins.
+readonly test_address="https://localhost:8081"
 
 # kube: runs kubectl with the pipelines' key file and this project's cluster.
 kube() {
   "$kubectl" --kubeconfig "$kubeconfig" --context "$context" "$@"
 }
 
-# check_address: succeeds when the test address answers with 200 (OK).
+# check_address: succeeds when the test address answers with 200 (OK), over https with the certificate trusted. Until the route reaches the app, the proxy answers 404 (not found) or 503.
 check_address() {
-  [ "$(curl -s -o /dev/null -w '%{http_code}' "$test_address")" = 200 ]
+  [ "$(curl -s --cacert "$certificate" -o /dev/null -w '%{http_code}' "$test_address")" = 200 ]
 }
 
 # wait_for_address: tries the test address once a second, for up to 30 seconds.
@@ -83,7 +90,7 @@ run_in_stack() {
 
 # With no command, running nothing would count as a pass, so the script stops here instead.
 if [ $# -eq 0 ]; then
-  echo "Use it as: PIPELINE_KUBECONFIG=<key-file> $0 <command> <arguments>" >&2
+  echo "Use it as: PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt $0 <command> <arguments>" >&2
   exit 2
 fi
 

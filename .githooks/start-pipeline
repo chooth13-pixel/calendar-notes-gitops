@@ -6,7 +6,8 @@ case "$(git branch --show-current)" in test/*) ;; *) exit 0 ;; esac
 unset $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 # A setting that is not already set comes from this copy's own git config (see README.md, Pipeline). "--type=path" turns a leading ~ into the home folder.
 [ -n "${PIPELINE_KUBECONFIG:-}" ] || PIPELINE_KUBECONFIG=$(git config --type=path --get pipeline.kubeconfig)
+[ -n "${PIPELINE_CERTIFICATE:-}" ] || PIPELINE_CERTIFICATE=$(git config --type=path --get pipeline.certificate)
 [ -n "${KUBECTL:-}" ] || KUBECTL=$(git config --type=path --get pipeline.kubectl)
 [ -n "${CLIFF:-}" ] || CLIFF=$(git config --type=path --get pipeline.gitCliff)
-export PIPELINE_KUBECONFIG KUBECTL CLIFF
+export PIPELINE_KUBECONFIG PIPELINE_CERTIFICATE KUBECTL CLIFF
 exec ./scripts/pipeline.sh

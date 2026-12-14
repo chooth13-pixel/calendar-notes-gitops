@@ -40,7 +40,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 - Tools: kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs [Trivy](https://trivy.dev) for the third-party image scan.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37, built by `calendar-notes-infra`. The local image registry runs as a separate container linked to it.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`, set up and linked to the cluster by `calendar-notes-infra`.
-- Addresses: the real app is `localhost:8080`, the test stack is `localhost:8081`, and the dashboards are `localhost:8082`. Set by `calendar-notes-infra`, on the local machine only.
+- Addresses: the real app is `localhost:8080`, the test stack is `https://localhost:8081`, and the dashboards are `localhost:8082`. The test stack is reached through the https proxy that `calendar-notes-platform` installs, with its self-signed certificate. Set by `calendar-notes-infra`, on the local machine only.
 - Sync agent: Flux 2.10.1, installed by `calendar-notes-infra`.
 - Pipeline: a plain local script in this repo.
 - Observability: the metrics collector, the logs, the image scanner and the dashboards are in `calendar-notes-platform` (see Observability).
@@ -55,7 +55,7 @@ Run these from the root of this repo. The script tests use bats, kept as git sub
 
 ### 1. Build the platform
 
-This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform: the cluster with its three addresses, the local image registry and its link to the cluster, the sync agent with its secrets, what it follows in this repo, and the pipelines' own login with their key file. Follow its README first.
+This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform: the cluster with its three addresses, the local image registry and its link to the cluster, the sync agent with its secrets, what it follows in this repo, and the pipelines' own login with their key file. Follow its README first. Then install the shared services with `calendar-notes-platform`, whose README also makes the https certificate: the test stack's route needs its proxy, so a pipeline run here needs it too.
 
 Once it is built, the sync agent follows the signed `live` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. It applies one item from it: the web app (`prod/`). `.sourceignore` keeps what it fetches to `base/` and `prod/`.
 
@@ -87,7 +87,7 @@ The desired state says what should run in the cluster. It is written with Kustom
 
 - `base/`: the shared description of the web app (a Deployment and a Service), and the one exact version of each app.
 - `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the web server's log reader (see Log reader).
-- `test/`: the throwaway test stack. It builds on `base/` and sets two things: the `calendar-notes-test` namespace, and node port 30081, which is `localhost:8081`. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up by `calendar-notes-infra`. The sync agent never reads it.
+- `test/`: the throwaway test stack. It builds on `base/` and sets the `calendar-notes-test` namespace, keeps the web service inside the cluster, and adds a route (`route.yaml`) to the proxy's shared https Gateway, whose entrance `websecure` is `https://localhost:8081`. The pipelines' login may create and wipe that route in its namespace only, a right `calendar-notes-infra` gives it. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up by `calendar-notes-infra`. The sync agent never reads it.
 
 Each app's version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. An app is any image named `localhost:5001/calendar-notes-<app>`, such as `calendar-notes-web`; everything else about it, such as its test branch, test image and release set line, follows from that name. Each is always an exact version, never `latest`, with its registry fingerprint beside it (`digest:`), so every stack runs exactly the build that passed, even on a node that holds an older image under the same version. Only `pin.sh` writes these two lines (see Pinning an app version). Stacks build on `base/`, never on each other.
 
@@ -109,7 +109,7 @@ Each line of the output should end with `(dry run)`, with no errors.
 
 ### Check the test stack
 
-Print the test stack, and check that it differs from the real stack only in its namespace and node port. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up by `calendar-notes-infra`, so the diff also shows the real stack's Namespace and its log reader.:
+Print the test stack, and check that it differs from the real stack only in its namespace, its service type and its route. The real stack also creates its `calendar-notes` namespace, while the test namespace is set up by `calendar-notes-infra`, so the diff also shows the real stack's Namespace and its log reader.:
 
 ```sh
 kubectl kustomize test
@@ -120,27 +120,27 @@ Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization
 
 ### Run something in the test stack
 
-`test-stack.sh` runs one command inside a fresh test stack. It uses the pipelines' own login, so name their key file (made by `calendar-notes-infra`) in `PIPELINE_KUBECONFIG`:
+`test-stack.sh` runs one command inside a fresh test stack. It uses the pipelines' own login, so name their key file (made by `calendar-notes-infra`) in `PIPELINE_KUBECONFIG`, and the https certificate the proxy serves (`calendar-notes.crt`, made by hand as `calendar-notes-platform`'s README describes, never its key) in `PIPELINE_CERTIFICATE`:
 
 ```sh
-PIPELINE_KUBECONFIG=<key-file> ./scripts/test-stack.sh <command> <arguments>
+PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/test-stack.sh <command> <arguments>
 ```
 
 It does four things, in order:
 
 1. Wipes any test stack left over from an earlier run that was stopped.
-2. Creates the test stack from `test/`, and waits up to 2 minutes for every Deployment in the `calendar-notes-test` namespace to be up, whichever apps it holds. It then waits up to 30 more seconds for `localhost:8081` to answer, because the address starts reaching the app a few seconds after the cluster reports it up.
+2. Creates the test stack from `test/`, and waits up to 2 minutes for every Deployment in the `calendar-notes-test` namespace to be up, whichever apps it holds. It then waits up to 30 more seconds for `https://localhost:8081` to answer, checking it against the certificate, because the address starts reaching the app a few seconds after the cluster reports it up.
 3. Runs the command.
 4. Wipes the test stack, whether the command passed, failed or was stopped with Ctrl-C. The `calendar-notes-test` namespace stays.
 
-The script ends with the command's own result, or with 3 when the test stack could not be wiped or created. It always uses the `kind-calendar-notes` cluster, so another cluster set as the default is never touched. Without `PIPELINE_KUBECONFIG` it stops, rather than use the default login. The pipelines' login can't reach the real stack.
+The script ends with the command's own result, or with 3 when the test stack could not be wiped or created. It always uses the `kind-calendar-notes` cluster, so another cluster set as the default is never touched. Without `PIPELINE_KUBECONFIG` it stops, rather than use the default login, and without `PIPELINE_CERTIFICATE` it stops too. The pipelines' login can't reach the real stack.
 
 The key file only covers the script's own steps. The command itself runs with your usual settings, so a kubectl call inside it uses your default login, which may be able to change the real stack.
 
 > **Note: tools not on the PATH.** The script finds kubectl on the PATH. To use a copy kept elsewhere, name it in `KUBECTL`:
 >
 > ```sh
-> KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> ./scripts/test-stack.sh <command> <arguments>
+> KUBECTL=<tools-dir>/kubectl PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/test-stack.sh <command> <arguments>
 > ```
 
 ## Pinning an app version
@@ -166,16 +166,16 @@ curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oc
 
 ## Pipeline
 
-`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the pipelines' key file (made by `calendar-notes-infra`) in `PIPELINE_KUBECONFIG`:
+`pipeline.sh` is this repo's pipeline. It starts on its own on a test branch (see Starting on a test branch below), and can also be run by hand, from any folder, with a test branch checked out. The integration run needs the pipelines' key file (made by `calendar-notes-infra`) in `PIPELINE_KUBECONFIG`, and the https certificate (`calendar-notes.crt`, never its key) in `PIPELINE_CERTIFICATE`; it stops at its settings check when either is missing:
 
 ```sh
-PIPELINE_KUBECONFIG=<key-file> ./scripts/pipeline.sh
+PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
 ```
 
 > **Note: tools not on the PATH.** The pipeline finds kubectl, docker and trivy on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER` and `TRIVY`:
 >
 > ```sh
-> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy PIPELINE_KUBECONFIG=<key-file> ./scripts/pipeline.sh
+> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
 > ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
@@ -204,7 +204,7 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 - **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, `main` has not moved past it, and every commit on the branch has a typed message (see Commit messages). Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the script tests pass (see Script tests below); then every app is pinned with its own full registry fingerprint (a `digest: sha256:<64 hex characters>` line in its entry in `base/kustomization.yaml`), or the run stops and names each app without one; then the real stack's web app (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
 - **Third-party image scan:** every image the real stack names, other than the app images, is scanned with Trivy for known security problems, such as the log reader. Then the Lighthouse image the integration run uses is built and scanned (see Load-time budget below). See Third-party image scan below. It needs Trivy and the internet.
-- **Integration run:** every pinned app's end-to-end tests run, one app at a time, each in a fresh test stack through `test-stack.sh`, which always wipes it. They come from the app's test image, `localhost:5001/calendar-notes-<app>-e2e`, at the same version as the app's `newTag`, so the tests always match the app. Docker starts it on this machine, on the cluster's Docker network (`kind`), and passes it the test stack's address there (`http://calendar-notes-control-plane:30081`), because `localhost` inside a container is the container itself. Each test gets a fresh browser profile, so browser storage starts empty. It needs Docker. The first app whose tests fail stops the run. Then the Lighthouse image checks the web app's load-time budget in another fresh test stack (see Load-time budget below).
+- **Integration run:** every pinned app's end-to-end tests run, one app at a time, each in a fresh test stack through `test-stack.sh`, which always wipes it. They come from the app's test image, `localhost:5001/calendar-notes-<app>-e2e`, at the same version as the app's `newTag`, so the tests always match the app. Docker starts it on this machine, on the cluster's Docker network (`kind`), and passes it the test stack's address there (`https://calendar-notes-control-plane:30081`), because `localhost` inside a container is the container itself. Before the tests, the pipeline makes the test browsers' trust store: Chromium's `~/.pki/nssdb` on Linux, holding only the certificate, made with `certutil` in the Lighthouse image. It mounts the store where each test container's browser looks, so the browser trusts the test stack rather than skipping the warning, as service workers need, and the test images need neither the certificate nor a tool to add it. The store goes when the run ends. Each test gets a fresh browser profile, so browser storage starts empty. It needs Docker. The first app whose tests fail stops the run. Then the Lighthouse image checks the web app's load-time budget in another fresh test stack (see Load-time budget below).
 - **Release set:** when the app differs from `main`, a release set records each app's version (see Versions and release sets). A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, its changelog section is committed (see Changelog). Either way `main` moves forward to the newest commit. The folder then switches to `main`, which holds the same commit, so no file changes, and the test branch is deleted. A failed run never gets here, so it makes no release set, leaves `main` alone and keeps its test branch. A re-run of a commit that already has a release set makes no new one.
 - **Image cleanup:** frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, unless a release set names it: it removes the version's new image and test image from the local registry, or only the version's name where it reuses an earlier version's image. Then it frees the disk space with the registry's garbage collect, whose log shows only when it fails. See Image cleanup below. It needs curl and Docker only when it removes an image or a name.
 
@@ -279,7 +279,7 @@ Reference: https://trivy.dev/latest/docs/configuration/filtering/
 
 ### Load-time budget
 
-After the end-to-end tests pass, the integration run checks how fast the web app loads, so a slower first load can't slip in unnoticed. It runs after them, so a broken page fails with a clear test message rather than as a missing number. In a fresh test stack, Docker starts the Lighthouse image on the cluster's network, with the `lighthouse/` folder mounted read-only. Lighthouse loads the page 3 times on its default phone-like slow network, with a slowed processor, and judges each number on the middle of the 3 results, so one slow run on a busy machine doesn't fail the run. The log shows each number's middle result next to its limit. A number over its limit fails the run, naming that number, and a failed run on a test version fails the app's own run too.
+After the end-to-end tests pass, the integration run checks how fast the web app loads, so a slower first load can't slip in unnoticed. It runs after them, so a broken page fails with a clear test message rather than as a missing number. In a fresh test stack, Docker starts the Lighthouse image on the cluster's network, with the `lighthouse/` folder mounted read-only and the run's trust store where its Chromium looks (see Integration run above). Lighthouse loads the page 3 times on its default phone-like slow network, with a slowed processor, and judges each number on the middle of the 3 results, so one slow run on a busy machine doesn't fail the run. The log shows each number's middle result next to its limit. A number over its limit fails the run, naming that number, and a failed run on a test version fails the app's own run too.
 
 | Number                                     | Lighthouse name                | Limit              |
 | ------------------------------------------ | ------------------------------ | ------------------ |
@@ -288,7 +288,7 @@ After the end-to-end tests pass, the integration run checks how fast the web app
 | Total size downloaded on the first load    | `total-byte-weight`            | 150 KiB (`153600`) |
 | Size of the scripts downloaded             | `resource-summary:script:size` | 120 KiB (`122880`) |
 
-The Lighthouse image is built by the pipeline on this machine, in the Third-party image scan stage, from `lighthouse/Dockerfile`, and is never pushed. It holds only Node, a pinned Lighthouse CI version and Debian's Chromium, because the public Lighthouse CI image sits on an older Debian with tools the check never uses, and its scan shows many high findings with no fix. It is rebuilt once a day, so the first run each day picks up Debian's newest fixes, and only the latest build is kept. Its scan stops the run only on high and critical findings with a fix, as the web test image's scan does, because building again picks up a fix. To move to a newer Lighthouse CI, change its version in the Dockerfile.
+The Lighthouse image is built by the pipeline on this machine, in the Third-party image scan stage, from `lighthouse/Dockerfile`, and is never pushed. It holds only Node, a pinned Lighthouse CI version, Debian's Chromium and NSS's `certutil`, which makes the run's trust store, because the public Lighthouse CI image sits on an older Debian with tools the check never uses, and its scan shows many high findings with no fix. It is rebuilt once a day, so the first run each day picks up Debian's newest fixes, and only the latest build is kept. Its scan stops the run only on high and critical findings with a fix, as the web test image's scan does, because building again picks up a fix. To move to a newer Lighthouse CI, change its version in the Dockerfile.
 
 The two times are Google's "good" marks for these measures. The script limit is about 15% over the web app's script when it was set, so normal features fit but a heavy new library stops the run. Both sizes are measured as nginx sends the files, compressed, so they follow any change to its compression. To change a limit, edit its `maxNumericValue` in `lighthouse/web.json`: milliseconds for the times, bytes for the sizes. `numberOfRuns` there sets how many times the page loads. The reports stay inside the container and go with it; nothing is uploaded.
 
@@ -304,10 +304,11 @@ git config core.hooksPath .githooks
 
 The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
 
-A run started by a hook takes `PIPELINE_KUBECONFIG` and `KUBECTL` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
+A run started by a hook takes `PIPELINE_KUBECONFIG`, `PIPELINE_CERTIFICATE` and `KUBECTL` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
 
 ```sh
 git config pipeline.kubeconfig <key-file>
+git config pipeline.certificate <cert-dir>/calendar-notes.crt
 ```
 
 > **Note: tools not on the PATH.** A run finds kubectl on the PATH. To use a copy kept elsewhere, set it once in git config too:

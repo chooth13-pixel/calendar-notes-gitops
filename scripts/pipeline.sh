@@ -6,7 +6,7 @@
 #   Desired-state check: the script tests pass, which fail when bats is missing. Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
-#   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. Then, in another fresh test stack, the Lighthouse image checks the web app's load-time budget (lighthouse/web.json). It needs PIPELINE_KUBECONFIG and Docker.
+#   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. Before them, the test browsers' trust store is made from the https certificate and lent to every test container. Then, in another fresh test stack, the Lighthouse image checks the web app's load-time budget (lighthouse/web.json). It needs PIPELINE_KUBECONFIG, PIPELINE_CERTIFICATE and Docker.
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
 #   Image cleanup:       frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
 #
@@ -40,9 +40,12 @@ readonly trivy="${TRIVY:-trivy}"
 readonly allow_list=".trivyignore.yaml"
 readonly vex_file="vex.openvex.json"
 
-# The cluster's Docker network, which kind makes, and the test stack's address on it: its node port on the cluster's node, as the test stack sets it. A test image runs in its own container, where localhost is the container itself, so it reaches the test stack through the cluster's network instead of this machine's localhost:8081.
+# The cluster's Docker network, which kind makes, and the test stack's address on it: the proxy's https node port on the cluster's node, which calendar-notes-platform sets, and which the test stack's route (test/route.yaml) joins. A test image runs in its own container, where localhost is the container itself, so it reaches the test stack through the cluster's network instead of this machine's localhost:8081. The https certificate covers this name too.
 readonly cluster_network="kind"
-readonly test_address="http://calendar-notes-control-plane:30081"
+readonly test_address="https://calendar-notes-control-plane:30081"
+
+# Where the trust-store step finds the https certificate, mounted read-only from PIPELINE_CERTIFICATE.
+readonly certificate_mount="/certs/calendar-notes.crt"
 
 # The image that checks the web app's load-time budget, which the pipeline builds on this machine from the Dockerfile in its folder, with the folder's settings and scripts mounted when it runs. It is never pushed, so it keeps one local name.
 readonly lighthouse_image="calendar-notes-lighthouse:local"
@@ -59,6 +62,8 @@ readonly cleanup_mark="$lock_dir/cleanup-started"
 readonly removal_file="$lock_dir/image-to-remove"
 # images_file lists the third-party images that the image scan checks, one per line.
 readonly images_file="$lock_dir/third-party-images"
+# trust_store is the test browsers' trust store, Chromium's ~/.pki/nssdb on Linux, holding only the https certificate. It is made once per run and mounted into every test container, so the browsers trust the test stack rather than skip the warning, as service workers need, and the test images themselves never need the certificate or a tool to add it.
+readonly trust_store="$lock_dir/trust-store"
 
 
 # The branch this run checks. Only a test branch can run, and only a test branch moves main.
@@ -233,9 +238,23 @@ check_setting() {
   return 1
 }
 
+# check_certificate: fails, with a message, when PIPELINE_CERTIFICATE names no file.
+check_certificate() {
+  [ -f "$PIPELINE_CERTIFICATE" ] && return 0
+  echo "PIPELINE_CERTIFICATE names $PIPELINE_CERTIFICATE, which is not a file. Name the https certificate (calendar-notes.crt, never its key; see the Pipeline section of README.md)."
+  return 1
+}
+
 # check_settings: fails when a setting the integration run needs is missing.
 check_settings() {
-  check_setting PIPELINE_KUBECONFIG
+  check_setting PIPELINE_KUBECONFIG && check_setting PIPELINE_CERTIFICATE && check_certificate
+}
+
+# make_trust_store: makes the test browsers' trust store from the certificate, with certutil in the Lighthouse image, which this pipeline builds. "P,," marks the certificate as a trusted website certificate, not as an authority that could vouch for others.
+# It runs as root, then lets every user read and write the store, because the web test image runs as root and the Lighthouse image as node, and Chromium opens the store for writing. The store is a throwaway copy that goes with the run lock.
+make_trust_store() {
+  rm -rf "$trust_store" && mkdir "$trust_store" || return 1
+  "$docker" run --rm --user root -v "$trust_store:/store" -v "$PIPELINE_CERTIFICATE:$certificate_mount:ro" "$lighthouse_image" sh -c "certutil -d sql:/store -N --empty-password && certutil -d sql:/store -A -t P,, -n calendar-notes -i $certificate_mount && chmod -R a+rwX /store"
 }
 
 # show_apps: prints each app under test with its version, and fails when no app is pinned.
@@ -247,11 +266,11 @@ show_apps() {
 }
 
 # run_tests: runs one app's end-to-end tests in a fresh test stack, which test-stack.sh always wipes. Docker starts the app's test image, at the app's version, on the cluster's network, and removes the container when it ends. Docker fetches the image from the registry the first time.
-# The test image runs the tests against BASE_URL. "--init" passes Ctrl-C on to the tests, and "--ipc=host" gives the browser the shared memory it needs. Each test gets a fresh browser profile, so browser storage starts empty.
+# The test image runs the tests against BASE_URL, with the trust store mounted where its browser looks, as it runs as root. "--init" passes Ctrl-C on to the tests, and "--ipc=host" gives the browser the shared memory it needs. Each test gets a fresh browser profile, so browser storage starts empty.
 # Use it as: run_tests "<app>" "<version>"
 run_tests() {
   local app=$1 version=$2
-  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -e BASE_URL="$test_address" "$registry/$app_prefix$app-e2e:$version"
+  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$trust_store:/root/.pki/nssdb" -e BASE_URL="$test_address" "$registry/$app_prefix$app-e2e:$version"
 }
 
 # run_tests_marked: runs one app's tests, and marks that app's version as failed when the tests themselves fail.
@@ -276,9 +295,9 @@ test_apps() {
 }
 
 # check_budget: loads the web app in a fresh test stack with the Lighthouse image, and fails when First Contentful Paint, Largest Contentful Paint or the first-load size is over its limit in lighthouse/web.json. It runs after the end-to-end tests, so a broken page fails with a clear test message instead of a missing number.
-# The settings folder is mounted read-only, and "--ipc=host" gives Chrome the shared memory it needs, as for the end-to-end tests.
+# The settings folder is mounted read-only, and the trust store where the Lighthouse image's browser looks, as it runs as node. "--ipc=host" gives Chrome the shared memory it needs, as for the end-to-end tests.
 check_budget() {
-  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$PWD/$lighthouse_folder:/budget:ro" "$lighthouse_image" /budget/check.sh "$test_address/"
+  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$PWD/$lighthouse_folder:/budget:ro" -v "$trust_store:/home/node/.pki/nssdb" "$lighthouse_image" /budget/check.sh "$test_address/"
 }
 
 ## Release set
@@ -584,6 +603,7 @@ third_party_scan() {
 integration_run() {
   local stage_name=$1
   step "$stage_name" "Check the settings" check_settings
+  step "$stage_name" "Make the test browsers' trust store" make_trust_store
   step "$stage_name" "Find the apps" show_apps
   test_apps "$stage_name"
   step "$stage_name" "Check the web load-time budget" check_budget
