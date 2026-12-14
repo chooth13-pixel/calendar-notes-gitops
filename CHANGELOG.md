@@ -2,6 +2,12 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.33+config.3 (2026-12-14)
+
+### Changed
+
+- Join the test route to the websecure-test entrance
+
 ## release/1.0.33+config.2 (2026-12-14)
 
 ### Added
