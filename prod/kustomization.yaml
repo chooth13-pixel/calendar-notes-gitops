@@ -6,16 +6,8 @@ namespace: calendar-notes
 resources:
   - namespace.yaml
   - ../base
+  - route.yaml
   - log-reader.yaml
 patches:
   # The web server's log reader, in the real stack only (see log-reader.yaml).
   - path: log-reader-patch.yaml
-  # Node port 30080 is mapped to localhost:8080 by the cluster that calendar-notes-infra builds.
-  # This address must never change: browser data is tied to it.
-  - target:
-      kind: Service
-      name: calendar-notes-web
-    patch: |-
-      - op: add
-        path: /spec/ports/0/nodePort
-        value: 30080

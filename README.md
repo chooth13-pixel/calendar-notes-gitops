@@ -40,7 +40,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 - Tools: kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs [Trivy](https://trivy.dev) for the third-party image scan.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37, built by `calendar-notes-infra`. The local image registry runs as a separate container linked to it.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`, set up and linked to the cluster by `calendar-notes-infra`.
-- Addresses: the real app is `localhost:8080`, the test stack is `https://localhost:8081`, and the dashboards are `localhost:8082`. The test stack is reached through the https proxy that `calendar-notes-platform` installs, with its self-signed certificate. Set by `calendar-notes-infra`, on the local machine only.
+- Addresses: the real app is `https://localhost:8080`, the test stack is `https://localhost:8081`, and the dashboards are `localhost:8082`. Both stacks are reached through the https proxy that `calendar-notes-platform` installs, with its self-signed certificate. Set by `calendar-notes-infra`, on the local machine only.
 - Sync agent: Flux 2.10.1, installed by `calendar-notes-infra`.
 - Pipeline: a plain local script in this repo.
 - Observability: the metrics collector, the logs, the image scanner and the dashboards are in `calendar-notes-platform` (see Observability).
@@ -55,7 +55,7 @@ Run these from the root of this repo. The script tests use bats, kept as git sub
 
 ### 1. Build the platform
 
-This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform: the cluster with its three addresses, the local image registry and its link to the cluster, the sync agent with its secrets, what it follows in this repo, and the pipelines' own login with their key file. Follow its README first. Then install the shared services with `calendar-notes-platform`, whose README also makes the https certificate: the test stack's route needs its proxy, so a pipeline run here needs it too.
+This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform: the cluster with its three addresses, the local image registry and its link to the cluster, the sync agent with its secrets, what it follows in this repo, and the pipelines' own login with their key file. Follow its README first. Then install the shared services with `calendar-notes-platform`, whose README also makes the https certificate: both stacks' routes need its proxy, so the real app and a pipeline run here need it too.
 
 Once it is built, the sync agent follows the signed `live` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. It applies one item from it: the web app (`prod/`). `.sourceignore` keeps what it fetches to `base/` and `prod/`.
 
@@ -79,15 +79,17 @@ Check that Flux has applied it:
 flux get all -A
 ```
 
-The `gitrepository` line and the `calendar-notes-prod` `kustomization` line should show `True` under `READY`. The web app then answers at `localhost:8080`.
+The `gitrepository` line and the `calendar-notes-prod` `kustomization` line should show `True` under `READY`. The web app then answers at `https://localhost:8080`.
+
+> **Note: moving from the plain http address.** Older setups served the real app at `http://localhost:8080`, from node port 30080 on the web service. Browser data is tied to the full address, so events saved there don't show at `https://localhost:8080`. Export them in the app first, then promote the release set that adds the real stack's route, which frees node port 30080, then run `calendar-notes-platform`'s pipeline, which gives that port to the proxy, and import the file at the new address. The app is unreachable between the promotion and the end of that run.
 
 ## Desired state
 
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl.
 
-- `base/`: the shared description of the web app (a Deployment and a Service), and the one exact version of each app.
-- `prod/`: the real stack. It builds on `base/` and sets two things: the `calendar-notes` namespace, and node port 30080, which is `localhost:8080`. It also adds the web server's log reader (see Log reader).
-- `test/`: the throwaway test stack. It builds on `base/` and sets the `calendar-notes-test` namespace, keeps the web service inside the cluster, and adds a route (`route.yaml`) to the proxy's shared https Gateway, whose entrance `websecure` is `https://localhost:8081`. The pipelines' login may create and wipe that route in its namespace only, a right `calendar-notes-infra` gives it. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up by `calendar-notes-infra`. The sync agent never reads it.
+- `base/`: the shared description of the web app (a Deployment and a Service that stays inside the cluster), and the one exact version of each app. Each stack is reached from outside only through the proxy.
+- `prod/`: the real stack. It builds on `base/`, sets the `calendar-notes` namespace, and adds a route (`route.yaml`) to the proxy's shared https Gateway, whose entrance `websecure-live` is `https://localhost:8080`. That entrance takes routes from `calendar-notes` only. This address must never change: browser data is tied to it. It also adds the web server's log reader (see Log reader).
+- `test/`: the throwaway test stack. It builds on `base/`, sets the `calendar-notes-test` namespace, and adds a route (`route.yaml`) to the proxy's shared https Gateway, whose entrance `websecure` is `https://localhost:8081`. That entrance takes routes from `calendar-notes-test` only. The pipelines' login may create and wipe that route in its namespace only, a right `calendar-notes-infra` gives it. Only the pipelines create it, and it is wiped after each run. The `calendar-notes-test` namespace itself stays, and is set up by `calendar-notes-infra`. The sync agent never reads it.
 
 Each app's version is pinned in `base/kustomization.yaml`, under `images`, so every stack runs the same one. An app is any image named `localhost:5001/calendar-notes-<app>`, such as `calendar-notes-web`; everything else about it, such as its test branch, test image and release set line, follows from that name. Each is always an exact version, never `latest`, with its registry fingerprint beside it (`digest:`), so every stack runs exactly the build that passed, even on a node that holds an older image under the same version. Only `pin.sh` writes these two lines (see Pinning an app version). Stacks build on `base/`, never on each other.
 

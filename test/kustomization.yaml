@@ -6,13 +6,3 @@ namespace: calendar-notes-test
 resources:
   - ../base
   - route.yaml
-patches:
-  # The test stack is reached only through the proxy's https entrance (route.yaml), so its service stays inside the cluster. A node port would open a second, plain http way in, and the proxy holds node port 30081, mapped to localhost:8081.
-  # A separate address keeps test data apart from real events.
-  - target:
-      kind: Service
-      name: calendar-notes-web
-    patch: |-
-      - op: replace
-        path: /spec/type
-        value: ClusterIP

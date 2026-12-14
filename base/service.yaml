@@ -1,5 +1,4 @@
-# Opens the web app on a fixed port of the cluster node.
-# Each stack sets its own nodePort, which decides its address.
+# The web app's address inside the cluster. Each stack is reached from outside only through the https proxy that calendar-notes-platform installs, whose route sends requests here, so no stack opens a port of its own.
 apiVersion: v1
 kind: Service
 metadata:
@@ -7,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: calendar-notes-web
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app.kubernetes.io/name: calendar-notes-web
   ports:
