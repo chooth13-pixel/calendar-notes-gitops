@@ -9,5 +9,6 @@ unset $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 [ -n "${PIPELINE_CERTIFICATE:-}" ] || PIPELINE_CERTIFICATE=$(git config --type=path --get pipeline.certificate)
 [ -n "${KUBECTL:-}" ] || KUBECTL=$(git config --type=path --get pipeline.kubectl)
 [ -n "${CLIFF:-}" ] || CLIFF=$(git config --type=path --get pipeline.gitCliff)
-export PIPELINE_KUBECONFIG PIPELINE_CERTIFICATE KUBECTL CLIFF
+[ -n "${YQ:-}" ] || YQ=$(git config --type=path --get pipeline.yq)
+export PIPELINE_KUBECONFIG PIPELINE_CERTIFICATE KUBECTL CLIFF YQ
 exec ./scripts/pipeline.sh

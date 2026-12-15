@@ -2,7 +2,7 @@
 #
 # The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
-#   Branch check:        one run at a time: a run that finds another going fails. The run is on a test branch (test/<name>), everything is committed, main has not moved past it, and every commit on the branch has a typed message (scripts/commit-message.sh).
+#   Branch check:        one run at a time: a run that finds another going fails. yq is there. The run is on a test branch (test/<name>), everything is committed, main has not moved past it, and every commit on the branch has a typed message (scripts/commit-message.sh).
 #   Desired-state check: the script tests pass, which fail when bats is missing. Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
@@ -35,6 +35,9 @@ readonly kubectl="${KUBECTL:-kubectl}"
 
 # The trivy to use. TRIVY can name another one, such as a copy that is not on the PATH.
 readonly trivy="${TRIVY:-trivy}"
+
+# The yq to use, which reads the YAML that kustomize builds. YQ can name another one, such as a copy that is not on the PATH.
+readonly yq="${YQ:-yq}"
 
 # The allow list of reviewed findings whose risky code runs here, and the "not affected" statements for findings whose risky code never runs here.
 readonly allow_list=".trivyignore.yaml"
@@ -110,13 +113,26 @@ run_stage() {
 
 ## Apps
 
-# pinned_apps: prints each pinned app once as "<app> <version> <fingerprint>", such as "web 0.2.1 sha256:...", with "-" when it has no fingerprint. Kustomize builds base/ and joins each image's version and fingerprint into the container's image line, such as "image: localhost:5001/calendar-notes-web:0.2.1@sha256:...", so the lines read are exactly what every stack runs, and kustomize does the YAML reading.
-# The sed keeps only image lines of localhost:5001/calendar-notes-<app> images, and splits each into the app, the version and the fingerprint.
+# image_names: reads built YAML and prints the value of every "image" key, one per line. Only text values count, because a chart setting can name an image with nested fields instead.
+# Use it as: "$kubectl" kustomize <folder> | image_names
+image_names() {
+  "$yq" eval --no-doc '.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")' -
+}
+
+# pinned_apps: prints each pinned app once as "<app> <version> <fingerprint>", such as "web 0.2.1 sha256:...", with "-" when it has no fingerprint. Kustomize builds base/ and joins each image's version and fingerprint into the container's image, such as "localhost:5001/calendar-notes-web:0.2.1@sha256:...", so the images read are exactly what every stack runs.
+# The sed keeps only localhost:5001/calendar-notes-<app> images, and splits each into the app, the version and the fingerprint.
 pinned_apps() {
-  "$kubectl" kustomize base | sed -nE "s#^[[:space:]-]*image:[[:space:]]*\"?$registry/$app_prefix([^:@\"[:space:]]+):([^@\"[:space:]]+)(@([^\"[:space:]]+))?.*#\1 \2 \4#p" | sort -u | awk '{ print $1, $2, ($3 == "" ? "-" : $3) }'
+  "$kubectl" kustomize base | image_names | sed -nE "s#^$registry/$app_prefix([^:@]+):([^@]+)(@(.+))?\$#\1 \2 \4#p" | sort -u | awk '{ print $1, $2, ($3 == "" ? "-" : $3) }'
 }
 
 ## Branch check
+
+# check_yq: fails, with a message, when the yq to use can't be found, so a run never stops partway through its checks for it.
+check_yq() {
+  command -v "$yq" > /dev/null && return 0
+  echo "yq was not found at \"$yq\". Install it, or name it in YQ (see README.md, Pipeline)."
+  return 1
+}
 
 # check_test_branch: fails unless the run is on a test branch, such as test/web-0.1.10 or test/config-<name>.
 # Use it as: check_test_branch "<branch>"
@@ -187,9 +203,8 @@ build_stack() {
 ## Third-party image scan
 
 # image_lines: prints the image of every container the real stack names.
-# The sed keeps only "image:" lines, and drops the dash, the quotes and the spaces around the name.
 image_lines() {
-  "$kubectl" kustomize prod | sed -nE 's/^[[:space:]-]*image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p'
+  "$kubectl" kustomize prod | image_names
 }
 
 # list_images: writes every third-party image to the images file, once each and without the app images, which their own pipelines scan, then shows them.
@@ -574,6 +589,7 @@ clean_up() {
 branch_check() {
   local stage_name=$1
   step "$stage_name" "Claim the run" claim_lock "$lock_dir"
+  step "$stage_name" "Check yq is there" check_yq
   step "$stage_name" "Check it is a test branch" check_test_branch "$branch"
   step "$stage_name" "Check everything is committed" check_committed
   step "$stage_name" "Check main has not moved past it" check_up_to_date

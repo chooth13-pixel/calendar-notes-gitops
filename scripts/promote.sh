@@ -10,7 +10,7 @@
 #   Older images:  after a new web major, removes every web image and web test image of an older major from the local registry, then frees their disk space.
 #   Rollback:      after promoting a set older than the live one, asks y/N whether to pin its web version on main through pin.sh, so later changes are tested with it.
 #
-# It needs git with a signing key, flux, and kubectl with an admin login to the real cluster; curl and Docker too, when it removes older-major images. It starts no pipeline run, unless the rollback pin is answered with y.
+# It needs git with a signing key, flux, kubectl with an admin login to the real cluster, and yq; curl and Docker too, when it removes older-major images. It starts no pipeline run, unless the rollback pin is answered with y.
 # Its script conventions are in SCRIPTS.md.
 
 #########################
@@ -25,9 +25,10 @@ cd "$(dirname "$0")/.."
 # The registry's address and helpers, shared with pipeline.sh.
 source scripts/lib/registry.sh
 
-# The flux and kubectl to use. FLUX and KUBECTL can name other ones, such as copies that are not on the PATH.
+# The flux, kubectl and yq to use. FLUX, KUBECTL and YQ can name other ones, such as copies that are not on the PATH.
 readonly flux="${FLUX:-flux}"
 readonly kubectl="${KUBECTL:-kubectl}"
+readonly yq="${YQ:-yq}"
 
 # The real cluster's admin login, as kind names it.
 readonly context="kind-calendar-notes"
@@ -119,6 +120,13 @@ is_older_set() {
 }
 
 ## Release set
+
+# check_yq: fails, with a message, when the yq to use can't be found, so a promotion never stops partway through for it.
+check_yq() {
+  command -v "$yq" > /dev/null && return 0
+  echo "yq was not found at \"$yq\". Install it, or name it in YQ (see README.md, Promotion)."
+  return 1
+}
 
 # check_release: fails unless the name is a release set tag, such as release/1.0.3.
 # Use it as: check_release "<release set>" "<its commit>"
@@ -326,16 +334,16 @@ remove_older_major() {
 
 ## Rollback
 
-# get_fingerprint: prints the web fingerprint a commit pins in base/kustomization.yaml. kustomize writes each image entry as "- digest:", then "name:", then "newTag:", so the digest read just before the web image's name is its fingerprint.
+# get_fingerprint: prints the web fingerprint a commit pins in base/kustomization.yaml.
 # Use it as: get_fingerprint "<commit>"
 get_fingerprint() {
   local target=$1
-  git show "$target:base/kustomization.yaml" | awk -v image="$registry/${app_prefix}web" '/digest:/ { digest = $NF } /name:/ && $NF == image { print digest; exit }'
+  git show "$target:base/kustomization.yaml" | "$yq" eval ".images[] | select(.name == \"$registry/${app_prefix}web\") | .digest // \"\"" -
 }
 
 # main_web_version: prints the web version main pins in base/kustomization.yaml.
 main_web_version() {
-  git show "main:base/kustomization.yaml" | awk -v image="$registry/${app_prefix}web" '/name:/ { web = ($NF == image) } /newTag:/ && web { print $NF; exit }'
+  git show "main:base/kustomization.yaml" | "$yq" eval ".images[] | select(.name == \"$registry/${app_prefix}web\") | .newTag // \"\"" -
 }
 
 # offer_pin: after a rollback to an older set, asks y/N whether to pin its web version on main through pin.sh, so later changes aren't tested with the web version rolled back from. Anything but y, or no terminal to ask in, pins nothing.
@@ -359,6 +367,7 @@ offer_pin() {
 # Use it as: run_stage "<name>" release_set_check
 release_set_check() {
   local stage_name=$1
+  step "$stage_name" "Check yq is there" check_yq
   step "$stage_name" "Find the release set" check_release "$release" "$release_commit"
   step "$stage_name" "Check it is not retired" check_supported "$release"
   step "$stage_name" "Check its web version is not rejected" check_not_rejected "$release"

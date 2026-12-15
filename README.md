@@ -37,7 +37,7 @@ How the web app runs. It holds the cluster's desired state (GitOps).
 ## Build-time choices
 
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
-- Tools: kubectl v1.37.2 (client) and Flux v2.10.1. The pipeline also needs [Trivy](https://trivy.dev) for the third-party image scan.
+- Tools: kubectl v1.37.2 (client), Flux v2.10.1, and [yq](https://github.com/mikefarah/yq) v4.55.1, which reads the YAML that Kustomize builds. The pipeline also needs [Trivy](https://trivy.dev) for the third-party image scan.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37, built by `calendar-notes-infra`. The local image registry runs as a separate container linked to it.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`, set up and linked to the cluster by `calendar-notes-infra`.
 - Addresses: the real app is `https://localhost:8080`, the test stack is `https://localhost:8081`, and the dashboards are `localhost:8082`. Both stacks are reached through the https proxy that `calendar-notes-platform` installs, with its self-signed certificate. Set by `calendar-notes-infra`, on the local machine only.
@@ -174,10 +174,10 @@ curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oc
 PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
 ```
 
-> **Note: tools not on the PATH.** The pipeline finds kubectl, docker and trivy on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER` and `TRIVY`:
+> **Note: tools not on the PATH.** The pipeline finds kubectl, docker, trivy and yq on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER`, `TRIVY` and `YQ`:
 >
 > ```sh
-> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
+> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy YQ=<tools-dir>/yq PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
 > ```
 
 Its script conventions are in [SCRIPTS.md](SCRIPTS.md).
@@ -203,7 +203,7 @@ flowchart TD
 
 Stages run fastest first, and a failing step stops the run with a `FAILED` line naming the stage and step. Today it has six stages:
 
-- **Branch check:** the run claims the lock (see below), and is on a test branch, everything is committed, `main` has not moved past it, and every commit on the branch has a typed message (see Commit messages). Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
+- **Branch check:** the run claims the lock (see below), finds yq, and is on a test branch, everything is committed, `main` has not moved past it, and every commit on the branch has a typed message (see Commit messages). Any other branch, such as `dev`, is refused. Uncommitted or untracked files are refused too, because the stages test the files on disk but the release set is recorded on the commit. If `main` has moved since the branch began, bring the branch up to date with `main` and run again, because the two changes were never tested together.
 - **Desired-state check:** the script tests pass (see Script tests below); then every app is pinned with its own full registry fingerprint (a `digest: sha256:<64 hex characters>` line in its entry in `base/kustomization.yaml`), or the run stops and names each app without one; then the real stack's web app (`prod/`) and the test stack (`test/`) both build with Kustomize. `base/` is built as part of the web app and the test stack. It needs no cluster.
 - **Third-party image scan:** every image the real stack names, other than the app images, is scanned with Trivy for known security problems, such as the log reader. Then the Lighthouse image the integration run uses is built and scanned (see Load-time budget below). See Third-party image scan below. It needs Trivy and the internet.
 - **Integration run:** every pinned app's end-to-end tests run, one app at a time, each in a fresh test stack through `test-stack.sh`, which always wipes it. They come from the app's test image, `localhost:5001/calendar-notes-<app>-e2e`, at the same version as the app's `newTag`, so the tests always match the app. Docker starts it on this machine, on the cluster's Docker network (`kind`), and passes it the test stack's address there (`https://calendar-notes-control-plane:30081`), because `localhost` inside a container is the container itself. Before the tests, the pipeline makes the test browsers' trust store: Chromium's `~/.pki/nssdb` on Linux, holding only the certificate, made with `certutil` in the Lighthouse image. It mounts the store where each test container's browser looks, so the browser trusts the test stack rather than skipping the warning, as service workers need, and the test images need neither the certificate nor a tool to add it. The store goes when the run ends. Each test gets a fresh browser profile, so browser storage starts empty. It needs Docker. The first app whose tests fail stops the run. Then the Lighthouse image checks the web app's load-time budget in another fresh test stack (see Load-time budget below).
@@ -218,7 +218,7 @@ A run's output shows only in the terminal that started it, and is not kept once 
 
 ### Script tests
 
-`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh` and `pin.sh` themselves, with no cluster, Docker, registry or GitHub. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them first in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them. The tests follow [TESTS.md](TESTS.md).
+`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh` and `pin.sh` themselves, with no cluster, Docker, registry or GitHub. It needs yq, which the scripts use to read the YAML the mock tools print. It shows each test file's passed and failed counts, followed by only its failed tests, with why they failed, and last the total. `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them first in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them. The tests follow [TESTS.md](TESTS.md).
 
 - **Behavioral tests** (`scripts/tests/pipeline-run.bats`, `scripts/tests/promote-run.bats`, `scripts/tests/pin-run.bats` and `scripts/tests/main-check-run.bats`) run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`: they record each call and pass. The mock `docker` plays a test image, whose tests pass or fail as each test sets, and the Lighthouse image, whose load-time budget holds or breaks as each test sets. The mock `kubectl` builds the real stack with one third-party image, so the image scan has one to scan, and the mock `trivy` finds nothing. The real `test-stack.sh` runs too. The pipeline tests check the happy path of a run on a test branch: the release set names the web version, `main` moves forward to the tested commit, the test branch is deleted, the test stack waits for every Deployment, and the web test image runs against the test stack; and that image cleanup removes the image and new e2e image of a web version whose end-to-end tests failed, removes only the names of a failed version that reuses earlier images, frees a test version whose run failed outside its end-to-end tests too, removes nothing when the tests pass or a config change's run fails, and that a failed test version's run ends with 3, and that a broken load-time budget fails the run. The pin tests check the test branch, the commit and the kustomize call, that a clean folder starts the pipeline on the test branch, that a folder with uncommitted changes is refused with its own files untouched, that `--check` only answers whether the folder is ready, that a refused or failed pin leaves nothing behind, and that after any failed run the test branch is deleted. The throwaway repo's `scripts/script-tests.sh` is a mock, so a test run never starts the script tests inside itself. The main-check tests check that a clean folder passes and one with uncommitted changes is refused. The promotion tests give the throwaway gitops repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. They check that the `live` tag on `origin` is a signed tag on the release set's commit, that the local `live` tag moves to it, and that the sync agent fetches the git source; and that a rejected release set is refused, with nothing pushed.
 
@@ -306,17 +306,18 @@ git config core.hooksPath .githooks
 
 The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
 
-A run started by a hook takes `PIPELINE_KUBECONFIG`, `PIPELINE_CERTIFICATE` and `KUBECTL` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
+A run started by a hook takes `PIPELINE_KUBECONFIG`, `PIPELINE_CERTIFICATE`, `KUBECTL` and `YQ` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
 
 ```sh
 git config pipeline.kubeconfig <key-file>
 git config pipeline.certificate <cert-dir>/calendar-notes.crt
 ```
 
-> **Note: tools not on the PATH.** A run finds kubectl on the PATH. To use a copy kept elsewhere, set it once in git config too:
+> **Note: tools not on the PATH.** A run finds kubectl and yq on the PATH. To use copies kept elsewhere, set them once in git config too:
 >
 > ```sh
 > git config pipeline.kubectl <tools-dir>/kubectl
+> git config pipeline.yq <tools-dir>/yq
 > ```
 
 A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is only behind, makes no commit, so it is not refused. Only the pipeline should move `main`.
@@ -360,15 +361,15 @@ git tag --list 'release/*' --sort=-creatordate
 
 To go back to an earlier release set, see Rollback below.
 
-> **Note: tools not on the PATH.** The script finds flux and kubectl on the PATH. To use copies kept elsewhere, name them in `FLUX` and `KUBECTL`:
+> **Note: tools not on the PATH.** The script finds flux, kubectl and yq on the PATH. To use copies kept elsewhere, name them in `FLUX`, `KUBECTL` and `YQ`:
 >
 > ```sh
-> FLUX=<tools-dir>/flux KUBECTL=<tools-dir>/kubectl ./scripts/promote.sh release/<version>
+> FLUX=<tools-dir>/flux KUBECTL=<tools-dir>/kubectl YQ=<tools-dir>/yq ./scripts/promote.sh release/<version>
 > ```
 
 The script uses the admin login to the real cluster, the `kind-calendar-notes` context. Its steps, in order:
 
-- **Release set:** the named release set is a `release/*` tag from `release/0.2.21` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired: sets before `0.2` have no web image left in the registry, and sets from `0.2.0` to `0.2.20` carry rejected marks on the set itself, from before a mark named a web version. A release set that holds a rejected web version is refused, and the reason is shown (see Reject a web version below).
+- **Release set:** yq is there, and the named release set is a `release/*` tag from `release/0.2.21` on. Anything else, such as a typo, a branch name or no name at all, is refused. Older release sets are retired: sets before `0.2` have no web image left in the registry, and sets from `0.2.0` to `0.2.20` carry rejected marks on the set itself, from before a mark named a web version. A release set that holds a rejected web version is refused, and the reason is shown (see Reject a web version below).
 - **What's live:** the commit the real stack last applied, read from the cluster and named by its release set, and the set promoted before it, from the record of promotions. The local `live` git tag should be on the live commit. If it isn't, a warning says so. A release set whose web major is below the live set's is refused, because a web major is one-way: the browser refuses an older major, as its storage version is lower.
 - **Confirm:** shows the release set running now and the one to promote, with their versions, and asks y/N. Anything else stops the promotion with nothing changed. When the release set brings a new web major, a warning first says that every older-major web image and test image will be removed, and that no rollback can go back past it.
 - **Sign and push:** needs a signing key (`gpg.format ssh` and `user.signingkey` set in this repo). The local `live` git tag moves to the release set as a signed tag, and only that tag is pushed to GitHub, which also uploads its commit if GitHub does not have it. The `release/*`, `rejected/*` and `promoted/*` tags stay local. Uncommitted changes in this folder never get in. `.sourceignore` keeps what Flux fetches to `base/` and `prod/`. If the push fails, the local tag has already moved, and the script says to push it by hand with `git push -f origin refs/tags/live`.
