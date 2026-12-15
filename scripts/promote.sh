@@ -3,10 +3,10 @@
 # Promotes a release set: it becomes the desired state that the sync agent follows, and so what runs in the real stack. Steps run in order, and a failing step stops the promotion.
 #
 #   Release set:   the release set named as the argument, such as release/1.0.3. Sets below release/0.2.21 are retired, and a set that holds a web version marked rejected by a rejected/<web version> tag is refused. Run it from main, so the newest copy of this script, with all its checks, promotes any release set. The folder never moves.
-#   What's live:   the commit the real stack last applied, named by its release set, and the set promoted before it, from the record of promotions. The local "live" git tag should be on the live commit. A set whose web major is below the live set's is refused, as a web major is one-way.
+#   What's live:   the commit the real stack last applied, named by its release set, and the newest recorded promotion of another set, the set to roll back to. The local "live" git tag should be on the live commit. A set whose web major is below the live set's is refused, as a web major is one-way.
 #   Confirm:       shows the release set running now and the one to promote, with their versions, and asks y/N. For a new web major, it first warns that older-major images will be removed and that no rollback can go past it.
 #   Sign and push: moves the local "live" git tag to the release set as a signed tag, and pushes only that tag to GitHub, where the sync agent follows it.
-#   Sync:          tells the sync agent to fetch and apply now, waits until it has applied this commit and the app is up, then records the promotion as a local promoted/<n> tag.
+#   Sync:          tells the sync agent to fetch and apply now, waits until it has applied this commit and the app is up, then records the promotion as a local promoted/<n> tag. When a Sync step fails, it names the set that was live before and the command to promote it again.
 #   Older images:  after a new web major, removes every web image and web test image of an older major from the local registry, then frees their disk space.
 #   Rollback:      after promoting a set older than the live one, asks y/N whether to pin its web version on main through pin.sh, so later changes are tested with it.
 #
@@ -209,12 +209,15 @@ promotion_tags() {
   git tag --list 'promoted/*' | sort -t / -k 2 -n -r
 }
 
-# show_before: prints the release set promoted before the newest promotion, from the record of promotions: the set to roll back to when the live one misbehaves.
+# show_before: prints the newest recorded promotion of a commit other than the live one: the set to roll back to when the live one misbehaves. Records of the live commit are skipped, because promoting the live set again, such as to put it back after a failed sync, records it once more. Commits are compared, not names, as one commit can carry several release set names.
 show_before() {
-  local before
-  before=$(promotion_tags | sed -n 2p)
-  [ -n "$before" ] || { echo "Live before: not recorded yet."; return 0; }
-  echo "Live before: $(git tag --list "$before" --format='%(contents:subject)') ($before), the set to roll back to."
+  local tag
+  for tag in $(promotion_tags); do
+    [ "$(git rev-parse "$tag^{commit}")" != "$live_commit" ] || continue
+    echo "Live before: $(git tag --list "$tag" --format='%(contents:subject)') ($tag), the set to roll back to."
+    return 0
+  done
+  echo "Live before: not recorded yet."
 }
 
 # check_major_wall: fails when the release set's web major is below the live set's. A web major is one-way: the browser refuses an older major, as its storage version is lower.
@@ -278,6 +281,15 @@ push_tag() {
 # fetch_live_tag: tells the sync agent to fetch the live tag now, instead of at its next check.
 fetch_live_tag() {
   "$flux" --context "$context" reconcile source git "$flux_source"
+}
+
+# or_put_back: runs a Sync step, and when it fails, says how to put back the set that was live before this promotion. The live tag on GitHub already names the new set, so the sync agent keeps trying it until another promotion moves the tag.
+# Use it as: or_put_back <command> <arguments>
+or_put_back() {
+  "$@" && return 0
+  [ -n "$live_version" ] || { echo "Nothing was live before this promotion as a release set, so there is no set to put back."; return 1; }
+  echo "$live_version was live before this promotion. To put it back, promote it again: ./scripts/promote.sh $live_version"
+  return 1
 }
 
 # apply_now: tells the sync agent to apply the commit now, and waits until it has and the app is up, or the wait time runs out.
@@ -398,9 +410,9 @@ sign_and_push_stage() {
 # Use it as: run_stage "<name>" sync_stage
 sync_stage() {
   local stage_name=$1
-  step "$stage_name" "Fetch the live tag" fetch_live_tag
-  step "$stage_name" "Apply it and wait for the app" apply_now
-  step "$stage_name" "Check this release set was applied" check_applied "$release" "$release_commit"
+  step "$stage_name" "Fetch the live tag" or_put_back fetch_live_tag
+  step "$stage_name" "Apply it and wait for the app" or_put_back apply_now
+  step "$stage_name" "Check this release set was applied" or_put_back check_applied "$release" "$release_commit"
   step "$stage_name" "Record the promotion" tag_promoted "$release" "$release_commit"
 }
 

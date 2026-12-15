@@ -93,6 +93,54 @@ setup() {
   assert_output --partial "Live before: release/1.0.0 (promoted/1)"
 }
 
+# GIVEN release set 1.0.0 promoted as promoted/1
+# AND release set 1.0.1 promoted as promoted/2 and again as promoted/3, and live
+# WHEN promote.sh runs
+# THEN it names release/1.0.0 as live before
+@test "given release set 1.0.0 promoted as promoted/1 and release set 1.0.1 promoted as promoted/2 and again as promoted/3 and live, when promote.sh runs, then it names release/1.0.0 as live before" {
+  # Arrange
+  pin_on_main 1.0.0
+  set_app_release_set 1.0.0 1.0.0
+  pin_on_main 1.0.1
+  set_app_release_set 1.0.1 1.0.1
+  set_promotion 1 release/1.0.0
+  set_promotion 2 release/1.0.1
+  set_promotion 3 release/1.0.1
+  export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+
+  # Act
+  run "$GITOPS/scripts/promote.sh" release/1.0.1 <<< "n"
+
+  # Assert
+  assert_output --partial "Live before: release/1.0.0 (promoted/1)"
+}
+
+# Feature: Failed sync
+
+# GIVEN release set 1.0.0
+# AND release set 1.0.1 live
+# WHEN release set 1.0.0 is promoted with y
+# AND the sync fails
+# THEN the run fails, records no promotion, and names release/1.0.1 with the command to promote it again
+@test "given release set 1.0.0 and release set 1.0.1 live, when release set 1.0.0 is promoted with y and the sync fails, then the run fails, records no promotion, and names release/1.0.1 with the command to promote it again" {
+  # Arrange
+  pin_on_main 1.0.0
+  set_app_release_set 1.0.0 1.0.0
+  pin_on_main 1.0.1
+  set_app_release_set 1.0.1 1.0.1
+  stub_live release/1.0.1 release/1.0.0
+  export FAKE_APPLY_RESULT=1
+
+  # Act
+  run "$GITOPS/scripts/promote.sh" release/1.0.0 <<< "y"
+
+  # Assert
+  assert_failure
+  assert_output --partial "release/1.0.1 was live before this promotion. To put it back, promote it again: ./scripts/promote.sh release/1.0.1"
+  run git -C "$GITOPS" tag --list 'promoted/*'
+  assert_output ""
+}
+
 # Feature: Retired release sets
 
 # GIVEN release set 0.2.20 is retired

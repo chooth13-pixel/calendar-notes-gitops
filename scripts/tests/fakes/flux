@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
-# A mock of flux in the script tests. It records the call and passes.
+# A mock of flux in the script tests. It records the call and passes, except that applying the sync item ends with FAKE_APPLY_RESULT when it is set, so a test can make the sync fail.
 echo "flux $*" >> "$FAKE_LOG"
+[[ "$*" == *"reconcile kustomization"* ]] || exit 0
+exit "${FAKE_APPLY_RESULT:-0}"
