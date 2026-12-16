@@ -1,5 +1,5 @@
 #!/bin/sh
 # Starts the pipeline after a rebase of a test branch, and waits for it.
-# git passes "rebase" or "amend" as the first argument. An amend already fires post-commit, so it is skipped here to avoid a second run.
+# Reason: git passes "rebase" or "amend" as the first argument, and an amend already fires post-commit, so only a rebase starts a run here.
 [ "$1" = rebase ] || exit 0
 exec "$(dirname "$0")/start-pipeline"

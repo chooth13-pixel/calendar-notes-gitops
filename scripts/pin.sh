@@ -22,10 +22,11 @@
 
 set -uo pipefail
 
-# Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
+# Reason: moving to the repo folder, one up from the folder this script lives in, makes it work from any folder.
 cd "$(dirname "$0")/.." || exit 1
 
-# The kustomize to use: KUSTOMIZE when set, else pipeline.kustomize from this copy's own git config, as the pipeline's tools come from it (see README.md, Pipeline), else the one on the PATH. "--type=path" turns a leading ~ into the home folder.
+# The kustomize to use: KUSTOMIZE when set, else pipeline.kustomize from this copy's own git config, as the pipeline's tools come from it (see README.md, Pipeline), else the one on the PATH.
+# Reason: a setting may be written with a leading ~, which "--type=path" turns into the home folder.
 readonly kustomize="${KUSTOMIZE:-$(git config --type=path --get pipeline.kustomize || echo kustomize)}"
 
 # Where every app's image lives, as base/kustomization.yaml names it: the app's name goes after this, such as localhost:5001/calendar-notes-web.
@@ -74,7 +75,7 @@ branch_free() {
 ## Pin
 
 # pin_image: sets the app's image to the version and its fingerprint, with Kustomize's own edit command, which writes the "newTag:" and "digest:" lines of that image's entry and leaves the other entries alone. The cluster then runs the image as <name>:<version>@<fingerprint>.
-# "( ... )" runs in a separate copy of the shell, so the "cd" there leaves this script's folder unchanged. The edit command works on the kustomization.yaml of the folder it runs in.
+# Reason: the edit command works on the kustomization.yaml of the folder it runs in, and "( ... )" runs in a separate copy of the shell, so the "cd" there leaves this script's folder unchanged.
 # Use it as: pin_image "<app>" "<version>" "<fingerprint>"
 pin_image() {
   local app=$1 version=$2 fingerprint=$3
@@ -109,7 +110,7 @@ undo_pin() {
 }
 
 # start_run: starts this repo's pipeline on the test branch this folder is on, through the same script the git hooks use, which takes the pipeline's settings from this copy's git config, and waits for it. It ends with 0 when the run passed and 3 when it failed in any way. After a failed run, the folder goes back to main and the test branch is deleted.
-# "tee" shows the run as it goes and keeps a copy, from which the warning takes the run's FAILED line. PIPESTATUS holds the run's own result, not tee's.
+# Reason: "tee" shows the run as it goes and keeps a copy, from which the warning takes the run's FAILED line. PIPESTATUS holds the run's own result, not tee's.
 # Use it as: start_run "<test branch>"
 start_run() {
   local test_branch=$1 log result failed_line
@@ -146,7 +147,7 @@ pin_app() {
 ### Pin execution
 #################
 
-# "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own.
+# Reason: "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own.
 trap 'exit 130' INT
 if [ "${1:-}" = "--check" ]; then
   ./scripts/main-check.sh

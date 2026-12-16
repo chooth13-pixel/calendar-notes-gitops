@@ -19,7 +19,7 @@ spec:
           ports:
             - name: metrics
               containerPort: 4040
-          # A memory cap keeps the local machine responsive.
+          # Reason: a memory cap keeps the local machine responsive.
           resources:
             requests:
               memory: 32Mi

@@ -8,7 +8,7 @@
 
 set -uo pipefail
 
-# Move to the repo folder, one up from the folder this script lives in, so it works from any folder, such as an app's pipeline.
+# Reason: moving to the repo folder, one up from the folder this script lives in, makes it work from any folder, such as an app's pipeline.
 cd "$(dirname "$0")/.." || exit 1
 
 # has_main: fails when this repo has no main branch.

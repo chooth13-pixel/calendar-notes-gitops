@@ -22,7 +22,7 @@ set -uo pipefail
 # The git-cliff to use, which writes the changelog. CLIFF can name another one, such as a copy that is not on the PATH.
 readonly cliff="${CLIFF:-git-cliff}"
 
-# Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
+# Reason: moving to the repo folder, one up from the folder this script lives in, makes it work from any folder.
 cd "$(dirname "$0")/.."
 
 # The registry's address and helpers, shared with promote.sh.
@@ -43,7 +43,8 @@ readonly yq="${YQ:-yq}"
 readonly allow_list=".trivyignore.yaml"
 readonly vex_file="vex.openvex.json"
 
-# The cluster's Docker network, which kind makes, and the test stack's address on it: the proxy's https node port on the cluster's node, which calendar-notes-platform sets, and which the test stack's route (test/route.yaml) joins. A test image runs in its own container, where localhost is the container itself, so it reaches the test stack through the cluster's network instead of this machine's localhost:8081. The https certificate covers this name too.
+# The cluster's Docker network, which kind makes, and the test stack's address on it: the proxy's https node port, 30081. The https certificate covers this name too.
+# Reason: a test image runs in its own container, where localhost is the container itself, so it reaches the test stack through the cluster's network instead of this machine's localhost:8081.
 readonly cluster_network="kind"
 readonly test_address="https://calendar-notes-control-plane:30081"
 
@@ -57,7 +58,7 @@ readonly lighthouse_folder="lighthouse"
 # The lock that keeps pipeline runs one at a time. It lives in the system's temp folder, outside the repos.
 readonly lock_dir="${TMPDIR:-/tmp}/calendar-notes-integration.lock"
 
-# Files in the lock, so each lasts only as long as the run that holds it.
+# Reason: these files live in the lock, so each lasts only as long as the run that holds it.
 # failed_mark names each app and version whose tests failed in this run, one "<app> <version>" per line. cleanup_mark shows image cleanup has started.
 # removal_file holds each image or name image cleanup removes, one "<repository> <fingerprint>" or "<repository> <version>" per line, and is empty when none goes.
 readonly failed_mark="$lock_dir/failed-version"
@@ -65,7 +66,8 @@ readonly cleanup_mark="$lock_dir/cleanup-started"
 readonly removal_file="$lock_dir/image-to-remove"
 # images_file lists the third-party images that the image scan checks, one per line.
 readonly images_file="$lock_dir/third-party-images"
-# trust_store is the test browsers' trust store, Chromium's ~/.pki/nssdb on Linux, holding only the https certificate. It is made once per run and mounted into every test container, so the browsers trust the test stack rather than skip the warning, as service workers need, and the test images themselves never need the certificate or a tool to add it.
+# trust_store is the test browsers' trust store, Chromium's ~/.pki/nssdb on Linux, holding only the https certificate. It is made once per run and mounted into every test container.
+# Reason: the browsers then trust the test stack rather than skip the warning, as service workers need, and the test images themselves never need the certificate or a tool to add it.
 readonly trust_store="$lock_dir/trust-store"
 
 
@@ -91,7 +93,7 @@ step_header() {
 }
 
 # step: runs one step of a stage. A failing step ends the whole run.
-# The stage's name is passed in, so a failure can say which stage it was in.
+# Reason: the stage's name is passed in, so a failure can say which stage it was in.
 # Use it as: step "<stage name>" "<step name>" <command> <arguments>
 step() {
   local stage_name=$1 step_name=$2
@@ -144,7 +146,7 @@ check_test_branch() {
 }
 
 # check_committed: fails when any file is uncommitted or untracked, and names those files.
-# The stages read the files on disk, but the release set is recorded on the commit, so the two must match.
+# Reason: the stages read the files on disk, but the release set is recorded on the commit, so the two must match.
 check_committed() {
   local changes
   changes=$(git status --porcelain)
@@ -172,7 +174,7 @@ clear_stale_lock() {
 }
 
 # claim_lock: makes the lock and records this run's process number in it.
-# "mkdir" fails when the folder exists, so only one run can make it. A run that finds it taken fails at once.
+# Reason: "mkdir" fails when the folder exists, so only one run can make it. A run that finds it taken fails at once.
 # Use it as: claim_lock "<lock folder>"
 claim_lock() {
   local lock=$1
@@ -193,7 +195,7 @@ check_pinned_fingerprints() {
 }
 
 # build_stack: builds one stack's desired state, and fails when it does not build.
-# The built files are not needed, so they are hidden. Errors still show, because they go to stderr.
+# Reason: the built files are not needed, so they are hidden. Errors still show, because they go to stderr.
 # Use it as: build_stack "<folder>"
 build_stack() {
   local folder=$1
@@ -218,7 +220,7 @@ list_images() {
 }
 
 # check_findings: scans every third-party image for high and critical findings, skipping those on the allow list and those stated not affected, and fails when any image has one left.
-# Every image is scanned before it fails, so one run shows all the findings.
+# Reason: every image is scanned before it fails, so one run shows all the findings.
 check_findings() {
   local image result=0
   while read -r image; do
@@ -266,7 +268,7 @@ check_settings() {
 }
 
 # make_trust_store: makes the test browsers' trust store from the certificate, with certutil in the Lighthouse image, which this pipeline builds. "P,," marks the certificate as a trusted website certificate, not as an authority that could vouch for others.
-# It runs as root, then lets every user read and write the store, because the web test image runs as root and the Lighthouse image as node, and Chromium opens the store for writing. The store is a throwaway copy that goes with the run lock.
+# Reason: the web test image runs as root and the Lighthouse image as node, and Chromium opens the store for writing, so it runs as root, then lets every user read and write the store. The store is a throwaway copy that goes with the run lock.
 make_trust_store() {
   rm -rf "$trust_store" && mkdir "$trust_store" || return 1
   "$docker" run --rm --user root -v "$trust_store:/store" -v "$PIPELINE_CERTIFICATE:$certificate_mount:ro" "$lighthouse_image" sh -c "certutil -d sql:/store -N --empty-password && certutil -d sql:/store -A -t P,, -n calendar-notes -i $certificate_mount && chmod -R a+rwX /store"
@@ -281,7 +283,8 @@ show_apps() {
 }
 
 # run_tests: runs one app's end-to-end tests in a fresh test stack, which test-stack.sh always wipes. Docker starts the app's test image, at the app's version, on the cluster's network, and removes the container when it ends. Docker fetches the image from the registry the first time.
-# The test image runs the tests against BASE_URL, with the trust store mounted where its browser looks, as it runs as root. "--init" passes Ctrl-C on to the tests, and "--ipc=host" gives the browser the shared memory it needs. Each test gets a fresh browser profile, so browser storage starts empty.
+# The test image runs the tests against BASE_URL. Each test gets a fresh browser profile, so browser storage starts empty.
+# Reason: the test image runs as root, so the trust store is mounted where root's browser looks. "--init" passes Ctrl-C on to the tests, and "--ipc=host" gives the browser the shared memory it needs.
 # Use it as: run_tests "<app>" "<version>"
 run_tests() {
   local app=$1 version=$2
@@ -289,7 +292,7 @@ run_tests() {
 }
 
 # run_tests_marked: runs one app's tests, and marks that app's version as failed when the tests themselves fail.
-# test-stack.sh ends with 1 when the tests fail, and with 3 when the test stack could not be made, so a stopped cluster or a Ctrl-C never marks a version. Docker's own errors, such as a missing test image, end with 125 or more, so they never mark one either.
+# Reason: test-stack.sh ends with 1 when the tests fail, and with 3 when the test stack could not be made, so a stopped cluster or a Ctrl-C never marks a version. Docker's own errors, such as a missing test image, end with 125 or more, so they never mark one either.
 # Use it as: run_tests_marked "<app>" "<version>"
 run_tests_marked() {
   local app=$1 version=$2 result
@@ -300,7 +303,7 @@ run_tests_marked() {
 }
 
 # test_apps: runs each pinned app's tests in the test stack, one app at a time. The first app whose tests fail stops the run.
-# "< /dev/null" keeps the tests from reading the list of apps the loop reads.
+# Reason: "< /dev/null" keeps the tests from reading the list of apps the loop reads.
 # Use it as: test_apps "<stage name>"
 test_apps() {
   local stage_name=$1 app version fingerprint
@@ -310,7 +313,8 @@ test_apps() {
 }
 
 # check_budget: loads the web app in a fresh test stack with the Lighthouse image, and fails when First Contentful Paint, Largest Contentful Paint or the first-load size is over its limit in lighthouse/web.json. It runs after the end-to-end tests, so a broken page fails with a clear test message instead of a missing number.
-# The settings folder is mounted read-only, and the trust store where the Lighthouse image's browser looks, as it runs as node. "--ipc=host" gives Chrome the shared memory it needs, as for the end-to-end tests.
+# The settings folder is mounted read-only.
+# Reason: the Lighthouse image runs as node, so the trust store is mounted where node's browser looks. "--ipc=host" gives Chrome the shared memory it needs, as for the end-to-end tests.
 check_budget() {
   ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$PWD/$lighthouse_folder:/budget:ro" -v "$trust_store:/home/node/.pki/nssdb" "$lighthouse_image" /budget/check.sh "$test_address/"
 }
@@ -323,7 +327,7 @@ web_version() {
 }
 
 # app_changed: succeeds when the app differs from main's: a pinned version in base/, or the stacks' config in base/, prod/ or test/.
-# Everything else is the pipeline, its scripts and docs, which deploy nothing, so a change to those alone records no release set.
+# Reason: everything else is the pipeline, its scripts and docs, which deploy nothing, so a change to those alone records no release set.
 app_changed() {
   ! git diff --quiet main HEAD -- base prod test
 }
@@ -362,7 +366,7 @@ release_lines() {
 }
 
 # record_release_set: records the release set as an annotated tag on the current commit, naming each app's version, one line each.
-# A tag that already exists makes git fail, so a name is never reused.
+# Reason: a tag that already exists makes git fail, so a name is never reused.
 # Use it as: record_release_set "<name>"
 record_release_set() {
   local name=$1 lines
@@ -398,14 +402,14 @@ add_changelog() {
 }
 
 # move_main: moves main forward to the current commit.
-# "git fetch . HEAD:main" only fast-forwards main, and refuses anything else.
+# Reason: "git fetch . HEAD:main" only fast-forwards main, and refuses anything else.
 move_main() {
   git fetch --quiet . HEAD:main || return 1
   echo "main is now at $(git rev-parse --short HEAD)."
 }
 
 # drop_test_branch: switches this folder to main, which now holds the same commit, so no file changes, then deletes the test branch that passed.
-# "git branch -d" deletes only a branch that main already holds, and refuses anything else.
+# Reason: "git branch -d" deletes only a branch that main already holds, and refuses anything else.
 # Use it as: drop_test_branch "<branch>"
 drop_test_branch() {
   local name=$1
@@ -521,7 +525,7 @@ pick_failed_images() {
 # Otherwise the file stays empty, and nothing is removed. With no failed version, nothing is looked up.
 pick_images() {
   local app version
-  # wipe the file, or creates it if it doesn't exist yet
+  # ": >" empties the file, or creates it when it doesn't exist yet.
   : > "$removal_file"
   [ -s "$failed_mark" ] || { echo "No app version failed in this run, so nothing is removed."; return 0; }
   while read -r app version; do pick_failed_images "$app" "$version"; done < "$failed_mark"
@@ -559,7 +563,7 @@ mark_test_version() {
 }
 
 # finish_failed_run: marks the test version as failed, runs image cleanup for a run that failed or was stopped before its own image cleanup stage, then says the run did not pass, so image cleanup's own PASSED line isn't read as the run's result.
-# Image cleanup runs in a subshell "( )", so a failure in it ends only the subshell, and the rest still runs.
+# Reason: image cleanup runs in a subshell "( )", so a failure in it ends only the subshell, and the rest still runs.
 finish_failed_run() {
   mark_test_version
   ( run_stage "Image cleanup" image_cleanup )
@@ -653,7 +657,7 @@ image_cleanup() {
 ######################
 
 trap clean_up EXIT
-# "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C. Without it, bash only stops when that command was killed by the signal, and a tool that catches Ctrl-C and exits with an error, such as Trivy, would let the run carry on, as in the scan loop, which goes on to the next image. clean_up still runs, because the run ends through EXIT.
+# Reason: "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C. Without it, bash only stops when that command was killed by the signal, and a tool that catches Ctrl-C and exits with an error, such as Trivy, would let the run carry on, as in the scan loop, which goes on to the next image. clean_up still runs, because the run ends through EXIT.
 trap 'exit 130' INT
 
 run_stage "Branch check" branch_check

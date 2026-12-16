@@ -4,7 +4,7 @@
 # The pipeline runs it with this folder mounted at /budget.
 # Use it as: /budget/check.sh <address>
 #
-# The steps run one by one, with no upload, so the reports stay in the container and go with it. lhci autorun would upload them to a public server when an upload target is set.
+# Reason: lhci autorun would upload the reports to a public server when an upload target is set, so the steps run one by one, with no upload, and the reports stay in the container and go with it.
 
 set -euo pipefail
 

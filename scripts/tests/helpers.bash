@@ -1,6 +1,6 @@
 # Shared setup for the script tests: the bats helpers, the mock tools, and throwaway repos.
 
-# "run --separate-stderr" needs bats 1.5.0 or newer.
+# Reason: "run --separate-stderr" needs bats 1.5.0 or newer.
 bats_require_minimum_version 1.5.0
 
 load 'test_helper/bats-support/load'
@@ -8,7 +8,7 @@ load 'test_helper/bats-assert/load'
 
 # use_fakes: puts the mock tools in scripts/tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, trivy and kustomize. Each call is written to a log file. The change ends with the test.
 use_fakes() {
-  # A pipeline that runs these tests passes on its own settings, which name the real tools, so they are cleared here.
+  # Reason: a pipeline that runs these tests passes on its own settings, which name the real tools, so they are cleared here.
   unset CLIFF DOCKER FLUX KUBECTL KUSTOMIZE TRIVY
   export PATH="$BATS_TEST_DIRNAME/fakes:$PATH"
   export FAKE_LOG="$BATS_TEST_TMPDIR/calls.log"

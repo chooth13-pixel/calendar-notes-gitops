@@ -16,20 +16,22 @@
 
 set -uo pipefail
 
-# Move to the repo folder, one up from the folder this script lives in, so "test" always means this repo's test/ folder.
+# Reason: moving to the repo folder, one up from the folder this script lives in, makes "test" always mean this repo's test/ folder.
 cd "$(dirname "$0")/.."
 
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
 
-# The pipelines' key file, made by calendar-notes-infra. There is no fallback to the default login, because that login can change the real stack.
+# The pipelines' key file, made by calendar-notes-infra.
+# Reason: the default login can change the real stack, so there is no fallback to it.
 if [ -z "${PIPELINE_KUBECONFIG:-}" ]; then
   echo "PIPELINE_KUBECONFIG is not set. Name the pipelines' key file in it (made by calendar-notes-infra; see README, Pipeline)." >&2
   exit 2
 fi
 readonly kubeconfig="$PIPELINE_KUBECONFIG"
 
-# The https certificate the proxy serves, made by hand (see README, Pipeline). The address check below trusts it, as this machine's own trust store may not be one that curl reads.
+# The https certificate the proxy serves, made by hand (see README, Pipeline).
+# Reason: this machine's own trust store may not be one that curl reads, so the address check below trusts the certificate itself.
 if [ -z "${PIPELINE_CERTIFICATE:-}" ]; then
   echo "PIPELINE_CERTIFICATE is not set. Name the https certificate in it (calendar-notes.crt, never its key; see README, Pipeline)." >&2
   exit 2
@@ -53,7 +55,7 @@ check_address() {
 }
 
 # wait_for_address: tries the test address once a second, for up to 30 seconds.
-# The cluster says the apps are up a few seconds before the address reaches them, so a command started straight away would fail.
+# Reason: the cluster says the apps are up a few seconds before the address reaches them, so a command started straight away would fail.
 wait_for_address() {
   local try
   for try in $(seq 1 30); do
@@ -72,7 +74,7 @@ create_stack() {
 }
 
 # wipe_stack: removes the test stack, and waits until it is gone. The test namespace stays.
-# "--ignore-not-found" makes it succeed quietly when there is nothing to wipe.
+# Reason: "--ignore-not-found" makes it succeed quietly when there is nothing to wipe.
 wipe_stack() {
   echo "--- Wipe the test stack"
   kube delete -k test --ignore-not-found --wait
@@ -88,15 +90,15 @@ run_in_stack() {
   "$@"
 }
 
-# With no command, running nothing would count as a pass, so the script stops here instead.
+# Reason: with no command, running nothing would count as a pass, so the script stops here instead.
 if [ $# -eq 0 ]; then
   echo "Use it as: PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt $0 <command> <arguments>" >&2
   exit 2
 fi
 
 wipe_stack || exit 3
-# The script then ends with the command's own result.
+# Reason: the wipe runs on EXIT, so it runs however the script ends, and the script still ends with the command's own result.
 trap wipe_stack EXIT
-# "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own. The wipe still runs, because the script ends through EXIT.
+# Reason: "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own. The wipe still runs, because the script ends through EXIT.
 trap 'exit 130' INT
 run_in_stack "$@"

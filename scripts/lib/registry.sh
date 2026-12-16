@@ -13,11 +13,11 @@ readonly registry_container="calendar-notes-registry"
 # The docker to use. DOCKER can name another one, such as a copy that is not on the PATH.
 readonly docker="${DOCKER:-docker}"
 
-# The manifest kinds an image can have. The registry answers with a version's fingerprint only for a kind it is asked for by name.
+# Reason: the registry answers with a version's fingerprint only for a kind it is asked for by name.
 readonly manifest_kinds="application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"
 
 # registry_versions: prints each version the registry holds for a repository, one per line, or nothing when it holds none.
-# The registry answers {"name":"<repository>","tags":["<version>",...]}; sed and tr keep only the versions, so no JSON tool is needed.
+# Reason: the registry answers {"name":"<repository>","tags":["<version>",...]}, and sed and tr keep only the versions, so no JSON tool is needed.
 # Use it as: registry_versions "<repository>"
 registry_versions() {
   local repository=$1
@@ -48,7 +48,8 @@ registry_remove_name() {
 }
 
 # registry_free_space: frees the disk space of removed images, inside the registry's container.
-# It removes only the layers that no image points to, so every image that stays is kept. The registry logs every layer it looks at, so its log is shown only when it fails.
+# It removes only the layers that no image points to, so every image that stays is kept.
+# Reason: the registry logs every layer it looks at, so its log is shown only when it fails.
 registry_free_space() {
   local log
   log=$("$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml 2>&1) || { printf '%s\n' "$log"; echo "Could not free the disk space."; return 1; }

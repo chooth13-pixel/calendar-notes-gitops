@@ -1,4 +1,4 @@
 #!/bin/sh
 # Starts the pipeline after a merge into a test branch, fast-forward or not, and waits for it.
-# A merge does not fire post-commit, so it needs its own hook.
+# Reason: a merge does not fire post-commit, so it needs its own hook.
 exec "$(dirname "$0")/start-pipeline"

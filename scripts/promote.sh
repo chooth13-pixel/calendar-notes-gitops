@@ -19,7 +19,7 @@
 
 set -uo pipefail
 
-# Move to the repo folder, one up from the folder this script lives in, so it works from any folder.
+# Reason: moving to the repo folder, one up from the folder this script lives in, makes it work from any folder.
 cd "$(dirname "$0")/.."
 
 # The registry's address and helpers, shared with pipeline.sh.
@@ -40,8 +40,8 @@ readonly remote="origin"
 readonly flux_source="calendar-notes-gitops"
 readonly flux_apply="calendar-notes-prod"
 
-# How long to wait for the sync agent to apply the commit and see the app up. Its own health check waits up to 2 minutes.
-readonly wait_time="3m"
+# Reason: the sync agent's own health check waits up to 2 minutes.
+readonly flux_apply_wait_time="3m"
 
 # The signed git tag that records what is live, and that the sync agent follows.
 readonly live_tag="live"
@@ -294,7 +294,7 @@ or_put_back() {
 
 # apply_now: tells the sync agent to apply the commit now, and waits until it has and the app is up, or the wait time runs out.
 apply_now() {
-  "$flux" --context "$context" reconcile kustomization "$flux_apply" --timeout="$wait_time"
+  "$flux" --context "$context" reconcile kustomization "$flux_apply" --timeout="$flux_apply_wait_time"
 }
 
 # check_applied: fails unless what the sync agent applied last is the commit just promoted.
@@ -432,7 +432,7 @@ rollback_stage() {
 ### Promotion execution
 #######################
 
-# "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own.
+# Reason: "trap ... INT" ends the script on Ctrl-C as soon as the command running then returns, with 130, the usual code for Ctrl-C, even when that command catches Ctrl-C and exits on its own.
 trap 'exit 130' INT
 
 # The live release set and its commit, read from the cluster once, before the promotion, so every later step compares with the set this promotion replaces. Both are empty when nothing is applied yet.

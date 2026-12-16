@@ -27,7 +27,7 @@ data:
         parser       nginx-event
         reserve_data off
 
-    # A line that is not a valid event has no status, so it is dropped instead of being counted.
+    # Reason: a line that is not a valid event has no status, so it is dropped instead of being counted.
     [FILTER]
         name  grep
         match nginx
@@ -74,7 +74,7 @@ data:
         host  0.0.0.0
         port  4040
 
-  # nginx-event must match the "event" log_format in the web repo's nginx.conf: a JSON object with the fields method, path, status, bytes and request_time.
+  # Reason: nginx-event reads the events nginx writes, so it must match the "event" log_format in the web repo's nginx.conf: a JSON object with the fields method, path, status, bytes and request_time.
   parsers.conf: |
     [PARSER]
         name   nginx-syslog

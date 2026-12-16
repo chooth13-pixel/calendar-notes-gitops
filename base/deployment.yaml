@@ -17,12 +17,13 @@ spec:
     spec:
       containers:
         - name: web
-          # No version here on purpose. The one exact version is pinned in base/kustomization.yaml, so every stack runs the same one.
+          # Reason: the image has no version here, as the one exact version is pinned in base/kustomization.yaml, so every stack runs the same one.
           image: localhost:5001/calendar-notes-web
           ports:
             - name: http
               containerPort: 80
-          # The health check: the app is up only when its front page answers. A readiness probe only reports. It never restarts the container.
+          # The health check: the app is up only when its front page answers.
+          # Reason: a readiness probe only reports, and never restarts the container.
           readinessProbe:
             httpGet:
               path: /

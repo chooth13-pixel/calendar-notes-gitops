@@ -6,7 +6,7 @@
 
 cd "$(dirname "$0")/.." || exit 1
 
-# "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, even when bats catches Ctrl-C and exits on its own, which would otherwise go on to the next test file.
+# Reason: "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, even when bats catches Ctrl-C and exits on its own, which would otherwise go on to the next test file.
 trap 'exit 130' INT
 
 tests="scripts/tests"
@@ -14,7 +14,7 @@ bats="$tests/bats/bin/bats"
 helpers=("$tests/test_helper/bats-support/load.bash" "$tests/test_helper/bats-assert/load.bash")
 
 if ! [ -x "$bats" ] || ! [ -f "${helpers[0]}" ] || ! [ -f "${helpers[1]}" ]; then
-  # A pipeline that skipped them would pass with its own scripts untested.
+  # Reason: a pipeline that skipped them would pass with its own scripts untested.
   if [ "${REQUIRE_BATS:-}" = 1 ]; then
     echo "ERROR: the script tests can't run, because bats is missing. Fetch it with \"git submodule update --init\"." >&2
     exit 1
@@ -29,11 +29,12 @@ result=0
 total_passed=0
 total_failed=0
 
-# Each test file runs on its own, so it gets its own counts. Bats writes TAP: one "ok" or "not ok" line per test, and a failed test's reasons on the "#" lines after it.
+# Bats writes TAP: one "ok" or "not ok" line per test, and a failed test's reasons on the "#" lines after it.
+# Reason: each test file runs on its own, so it gets its own counts.
 for file in "$tests"/*.bats; do
   output=$("$bats" --formatter tap "$file" 2>&1)
   file_result=$?
-  # Bats names a file by its full path in some errors, such as a broken test file, so the project folder is cut off to keep paths local.
+  # Reason: bats names a file by its full path in some errors, such as a broken test file, so the project folder is cut off to keep paths local.
   output=${output//"$PWD/"/}
   passed=$(grep -c '^ok ' <<< "$output")
   failed=$(grep -c '^not ok ' <<< "$output")
