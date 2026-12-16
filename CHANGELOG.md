@@ -2,6 +2,20 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.38 (2026-12-16)
+
+### Fixed
+
+- Name the set live before correctly, and say how to put it back after a failed sync
+
+### Changed
+
+- Read YAML with yq instead of sed and awk
+
+### Other
+
+- Pin web version 1.0.38 (chore)
+
 ## release/1.0.37 (2026-12-15)
 
 ### Other
