@@ -307,3 +307,43 @@ setup() {
   run grep --fixed-strings "curl -sf -X DELETE http://localhost:5001/v2/" "$FAKE_LOG"
   assert_failure
 }
+
+# GIVEN a new release web 0.2.1
+# WHEN the pipeline runs
+# AND the end-to-end tests fail
+# THEN image cleanup restarts the registry after its garbage collect
+@test "given a new release web 0.2.1, when the pipeline runs and the end-to-end tests fail, then image cleanup restarts the registry after its garbage collect" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_e2e_result 1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  run grep --fixed-strings --line-regexp --after-context=1 "docker exec calendar-notes-registry registry garbage-collect /etc/distribution/config.yml" "$FAKE_LOG"
+  assert_line --index 1 "docker restart calendar-notes-registry"
+}
+
+# GIVEN a new release web 0.2.1
+# WHEN the pipeline runs
+# AND the end-to-end tests fail
+# AND the registry can't restart
+# THEN the free disk space step fails and shows why
+@test "given a new release web 0.2.1, when the pipeline runs and the end-to-end tests fail and the registry can't restart, then the free disk space step fails and shows why" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_e2e_result 1
+  export FAKE_RESTART_RESULT=1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure
+  assert_output --partial 'at "Free the disk space"'
+  assert_line "restart error line"
+  assert_line "Could not restart the registry."
+}

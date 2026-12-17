@@ -54,4 +54,7 @@ registry_free_space() {
   local log
   log=$("$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml 2>&1) || { printf '%s\n' "$log"; echo "Could not free the disk space."; return 1; }
   echo "Disk space freed."
+  # Reason: the running registry keeps the removed layers in its memory, so a later push of the same image would skip uploading them and the image would fail to pull; a restart clears that memory.
+  log=$("$docker" restart "$registry_container" 2>&1) || { printf '%s\n' "$log"; echo "Could not restart the registry."; return 1; }
+  echo "Registry restarted."
 }

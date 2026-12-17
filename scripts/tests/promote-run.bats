@@ -252,6 +252,8 @@ setup() {
   assert_failure
   run grep --fixed-strings "docker exec calendar-notes-registry registry garbage-collect" "$FAKE_LOG"
   assert_success
+  run grep --fixed-strings --line-regexp --after-context=1 "docker exec calendar-notes-registry registry garbage-collect /etc/distribution/config.yml" "$FAKE_LOG"
+  assert_line --index 1 "docker restart calendar-notes-registry"
 }
 
 # Feature: Rollback
