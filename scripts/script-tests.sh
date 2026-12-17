@@ -42,7 +42,7 @@ for file in "$tests"/*.bats; do
   total_passed=$((total_passed + passed))
   total_failed=$((total_failed + failed))
 
-  # A failed file's failed tests follow its summary line, indented by one space, with a blank line before each.
+  # Reason: a failed file's failed tests follow its summary line, indented by one space, with a blank line before each.
   if [ "$file_result" -ne 0 ]; then
     echo
     result=1

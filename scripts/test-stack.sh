@@ -85,7 +85,6 @@ wipe_stack() {
 run_in_stack() {
   echo "--- Create the test stack"
   create_stack || return 3
-  # $* is $@ in one string
   echo "--- Run: $*"
   "$@"
 }
