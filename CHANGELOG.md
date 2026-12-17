@@ -2,6 +2,12 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.40+config.1 (2026-12-17)
+
+### Other
+
+- Finish the reason comments (docs)
+
 ## release/1.0.40 (2026-12-17)
 
 ### Other
