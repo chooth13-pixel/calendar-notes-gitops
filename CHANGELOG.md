@@ -2,6 +2,12 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.41 (2026-12-17)
+
+### Other
+
+- Pin web version 1.0.41 (chore)
+
 ## release/1.0.40+config.1 (2026-12-17)
 
 ### Other
