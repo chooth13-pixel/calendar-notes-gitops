@@ -130,6 +130,33 @@
       "status": "not_affected",
       "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
       "impact_statement": "glibc uses the OUTPUT_CHARSET environment variable without sanitizing it. In the log reader and log collector containers, every environment variable comes from this project's own manifests and chart values, and Fluent Bit takes no input that can change its environment, so an attacker can't set it. Fixed in Debian's 2.41-12+deb13u6, not yet in a Fluent Bit image."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137717"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2"
+            },
+            {
+              "@id": "pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "An unauthenticated AS-REQ with many padata elements exhausts the stack of a KDC, the Kerberos server. Fluent Bit is not a KDC, and the log reader and log collector have no Kerberos login set up, so they never parse an AS-REQ; the Kerberos libraries are only in the image because Debian's packages pull them in. Fixed in MIT krb5 1.22.4, not yet in Debian 13 or a Fluent Bit image."
     }
   ]
 }
