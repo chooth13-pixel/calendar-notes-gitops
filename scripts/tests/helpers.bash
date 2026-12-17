@@ -152,6 +152,24 @@ stub_e2e_result() {
   export FAKE_E2E_RESULT="$code"
 }
 
+# stub_e2e_interrupt: makes the mock docker play Ctrl-C during the end-to-end tests: it stops the pipeline run as Ctrl-C does.
+stub_e2e_interrupt() {
+  export FAKE_E2E_INTERRUPT=1
+}
+
+# stub_local_images: sets the images the mock docker already holds on this machine, as a space-separated list.
+# Use it as: stub_local_images "<image> <image> ..."
+stub_local_images() {
+  export FAKE_LOCAL_IMAGES=$1
+}
+
+# stub_image_rm_result: sets the exit code of the mock docker's "image rm": 0 when the local copy is removed, 1 when Docker can't remove it.
+# Use it as: stub_image_rm_result <code>
+stub_image_rm_result() {
+  local code=$1
+  export FAKE_IMAGE_RM_RESULT="$code"
+}
+
 # stub_budget_result: sets the exit code of the load-time budget check that the mock docker runs from the Lighthouse image: 0 when every number is within its limit, 1 when one is over.
 # Use it as: stub_budget_result <code>
 stub_budget_result() {

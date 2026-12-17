@@ -8,7 +8,7 @@
 #   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. Before them, the test browsers' trust store is made from the https certificate and lent to every test container. Then, in another fresh test stack, the Lighthouse image checks the web app's load-time budget (lighthouse/web.json). It needs PIPELINE_KUBECONFIG, PIPELINE_CERTIFICATE and Docker.
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
-#   Image cleanup:       frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs curl and Docker only when it removes an image.
+#   Image cleanup:       first removes from this machine's Docker each test image the run fetched from the registry; a copy that was already there, such as one an app's pipeline just built, stays. Then it frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs Docker when the run fetched a test image, and curl only when it removes an image from the registry.
 #
 # It ends with 0 when the run passed, 3 when an app's end-to-end tests failed or a run on a test version failed in any way, and 1 or another code when any other run failed or was stopped.
 # Its script conventions are in SCRIPTS.md.
@@ -64,6 +64,7 @@ readonly lock_dir="${TMPDIR:-/tmp}/calendar-notes-integration.lock"
 readonly failed_mark="$lock_dir/failed-version"
 readonly cleanup_mark="$lock_dir/cleanup-started"
 readonly removal_file="$lock_dir/image-to-remove"
+readonly pulled_file="$lock_dir/pulled-test-images"
 # images_file lists the third-party images that the image scan checks, one per line.
 readonly images_file="$lock_dir/third-party-images"
 # trust_store is the test browsers' trust store, Chromium's ~/.pki/nssdb on Linux, holding only the https certificate. It is made once per run and mounted into every test container.
@@ -282,13 +283,21 @@ show_apps() {
   awk '{ print "Testing " $1 " version " $2 "." }' <<< "$apps"
 }
 
-# run_tests: runs one app's end-to-end tests in a fresh test stack, which test-stack.sh always wipes. Docker starts the app's test image, at the app's version, on the cluster's network, and removes the container when it ends. Docker fetches the image from the registry the first time.
+# note_pulled_image: adds a test image to the list image cleanup removes from this machine's Docker, when it isn't in this machine's Docker yet, so Docker will fetch it from the registry. It is noted before the tests start, so a run stopped during the fetch still removes it. An image that was already there, such as one an app's pipeline just built, isn't noted, so it stays.
+# Use it as: note_pulled_image "<image>"
+note_pulled_image() {
+  local image=$1
+  "$docker" image inspect "$image" > /dev/null 2>&1 || echo "$image" >> "$pulled_file"
+}
+
+# run_tests: runs one app's end-to-end tests in a fresh test stack, which test-stack.sh always wipes. Docker starts the app's test image, at the app's version, on the cluster's network, and removes the container when it ends. Docker fetches the image from the registry the first time, and image cleanup removes that copy (see note_pulled_image).
 # The test image runs the tests against BASE_URL. Each test gets a fresh browser profile, so browser storage starts empty.
 # Reason: the test image runs as root, so the trust store is mounted where root's browser looks. "--init" passes Ctrl-C on to the tests, and "--ipc=host" gives the browser the shared memory it needs.
 # Use it as: run_tests "<app>" "<version>"
 run_tests() {
-  local app=$1 version=$2
-  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$trust_store:/root/.pki/nssdb" -e BASE_URL="$test_address" "$registry/$app_prefix$app-e2e:$version"
+  local app=$1 version=$2 image="$registry/$app_prefix$app-e2e:$version"
+  note_pulled_image "$image"
+  ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$trust_store:/root/.pki/nssdb" -e BASE_URL="$test_address" "$image"
 }
 
 # run_tests_marked: runs one app's tests, and marks that app's version as failed when the tests themselves fail.
@@ -544,6 +553,20 @@ remove_images() {
   return "$result"
 }
 
+# remove_pulled_images: removes from this machine's Docker each test image this run fetched from the registry, and names each copy Docker can't remove, which stays. It never fails the run, and the registry keeps every image.
+remove_pulled_images() {
+  local image
+  [ -s "$pulled_file" ] || { echo "This run fetched no test image, so none is removed from this machine."; return 0; }
+  while read -r image; do
+    if "$docker" image rm "$image" > /dev/null; then
+      echo "Removed the local copy $image."
+    else
+      echo "The local copy $image stays."
+    fi
+  done < "$pulled_file"
+  return 0
+}
+
 # collect_garbage: frees the disk space of a removed image, when one was removed.
 collect_garbage() {
   [ -s "$removal_file" ] || { echo "Nothing was removed, so there is no disk space to free."; return 0; }
@@ -642,11 +665,12 @@ release_set() {
   fi
 }
 
-# image_cleanup: removes the image and test image of each app version whose tests failed in this run, when its pipeline recorded them as new and no release set names the version, then frees their disk space. Every other image stays. It runs once per run: its mark stops clean_up from running it again. A failed step skips the steps after it, so the disk space is only freed after the removal worked.
+# image_cleanup: removes from this machine's Docker the test images this run fetched. Then it removes the image and test image of each app version whose tests failed in this run, when its pipeline recorded them as new and no release set names the version, and frees their disk space. Every other image stays. It runs once per run: its mark stops clean_up from running it again. A failed step skips the steps after it, so the disk space is only freed after the removal worked.
 # Use it as: run_stage "<name>" image_cleanup
 image_cleanup() {
   local stage_name=$1
   touch "$cleanup_mark"
+  step "$stage_name" "Remove the local test images" remove_pulled_images
   step "$stage_name" "Find the failed images" pick_images
   step "$stage_name" "Remove the failed images" remove_images
   step "$stage_name" "Free the disk space" collect_garbage

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, that a missing https certificate or trust store stops the run before any test stack is made, the release set name, a pass that records no release set, the image cleanup and exit code after failed end-to-end tests, and that a broken load-time budget fails the run. The layout follows TESTS.md.
+# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, that a missing https certificate or trust store stops the run before any test stack is made, the release set name, a pass that records no release set, the image cleanup and exit code after failed end-to-end tests, that a broken load-time budget fails the run, and the removal from local Docker of the test images the run fetched. The layout follows TESTS.md.
 
 load helpers
 
@@ -346,4 +346,105 @@ setup() {
   assert_output --partial 'at "Free the disk space"'
   assert_line "restart error line"
   assert_line "Could not restart the registry."
+}
+
+# Feature: Local test images
+
+# GIVEN release set 0.1.0 for web 0.1.0 and a test branch changing the real stack's config
+# AND web 0.1.0's test image is not in local Docker
+# WHEN the pipeline runs
+# THEN image cleanup removes the local copy of web 0.1.0's test image
+@test "given release set 0.1.0 for web 0.1.0 and a test branch changing the real stack's config and web 0.1.0's test image is not in local Docker, when the pipeline runs, then image cleanup removes the local copy of web 0.1.0's test image" {
+  # Arrange
+  set_app_release_set 0.1.0 0.1.0
+  set_config_branch log-level
+  stub_local_images ""
+  stub_e2e_result 0
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  run grep --fixed-strings --line-regexp "docker image rm localhost:5001/calendar-notes-web-e2e:0.1.0" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN a new release web 0.2.1
+# AND web 0.2.1's test image is not in local Docker
+# WHEN the pipeline runs
+# AND the end-to-end tests fail
+# THEN image cleanup removes the local copy of web 0.2.1's test image
+@test "given a new release web 0.2.1 and web 0.2.1's test image is not in local Docker, when the pipeline runs and the end-to-end tests fail, then image cleanup removes the local copy of web 0.2.1's test image" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_local_images ""
+  stub_e2e_result 1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  run grep --fixed-strings --line-regexp "docker image rm localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN a new release web 0.2.1
+# AND web 0.2.1's test image is not in local Docker
+# WHEN the pipeline runs
+# AND it is stopped with Ctrl-C during the end-to-end tests
+# THEN image cleanup removes the local copy of web 0.2.1's test image
+@test "given a new release web 0.2.1 and web 0.2.1's test image is not in local Docker, when the pipeline runs and it is stopped with Ctrl-C during the end-to-end tests, then image cleanup removes the local copy of web 0.2.1's test image" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_local_images ""
+  stub_e2e_interrupt
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_output --partial "Pipeline failed or was stopped"
+  run grep --fixed-strings --line-regexp "docker image rm localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN a new release web 0.2.1
+# AND web 0.2.1's test image is already in local Docker
+# WHEN the pipeline runs
+# THEN image cleanup leaves the local copy of web 0.2.1's test image
+@test "given a new release web 0.2.1 and web 0.2.1's test image is already in local Docker, when the pipeline runs, then image cleanup leaves the local copy of web 0.2.1's test image" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_local_images "localhost:5001/calendar-notes-web-e2e:0.2.1"
+  stub_e2e_result 0
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  run grep --fixed-strings "docker image rm" "$FAKE_LOG"
+  assert_failure
+}
+
+# GIVEN a new release web 0.2.1
+# AND web 0.2.1's test image is not in local Docker
+# WHEN the pipeline runs
+# AND Docker can't remove the local copy of the test image
+# THEN image cleanup names the local copy that stays
+@test "given a new release web 0.2.1 and web 0.2.1's test image is not in local Docker, when the pipeline runs and Docker can't remove the local copy of the test image, then image cleanup names the local copy that stays" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_local_images ""
+  stub_e2e_result 0
+  stub_image_rm_result 1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_line "The local copy localhost:5001/calendar-notes-web-e2e:0.2.1 stays."
 }
