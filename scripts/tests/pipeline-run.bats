@@ -96,6 +96,28 @@ setup() {
   assert_output "main"
 }
 
+# Feature: Scan exceptions check
+
+# GIVEN a test branch whose allow list was changed by hand
+# WHEN the pipeline runs
+# THEN the run fails, saying how to write the exception files from the decisions file
+# AND no release set is recorded
+@test "given a test branch whose allow list was changed by hand, when the pipeline runs, then the run fails, saying how to write the exception files from the decisions file, and no release set is recorded" {
+  # Arrange
+  set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
+  change_allow_list
+  stub_e2e_result 0
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure
+  assert_output --partial "Run ./scripts/exceptions.sh, and commit the files it writes."
+  run git -C "$GITOPS" tag --list "release/*"
+  assert_output ""
+}
+
 # Feature: Integration run
 
 # GIVEN a test branch pinning web 0.2.1

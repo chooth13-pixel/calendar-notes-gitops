@@ -2,7 +2,7 @@
 #
 # Runs a scan review of every third-party image the real stack (prod/) names: it scans them with no exceptions, and updates the decisions file, security/exceptions.yaml, for a person to decide on each high and critical finding: upgrade, fix, replace, mitigate, mark it not affected, or accept it for now. It leaves out the app images.
 #
-#   Decisions file: security/exceptions.yaml, grouped by dependency (an image), one entry per finding. A new finding is added as an undecided draft. A decided one keeps its decision, unless its packages changed, which makes it undecided again, keeping its reason. A finding that is gone is dropped.
+#   Decisions file: security/exceptions.yaml, grouped by dependency (an image), one entry per finding. A new finding is added as an undecided draft. A decided one keeps its decision, unless its packages or files changed, which makes it undecided again, keeping its reason. A finding that is gone is dropped.
 #   Summary:        the entries added, reopened and dropped, and how many are kept and still undecided.
 #
 # It needs kubectl, yq, Trivy and the internet, but no cluster. It commits nothing.
@@ -22,8 +22,25 @@ readonly yq="${YQ:-yq}"
 readonly decisions="security/exceptions.yaml"
 readonly work_dir="$(mktemp -d)"
 
-readonly decisions_guide='The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries; a person fills in impact, risk, action, reason and reviewed (a date).
-action: undecided, upgrade, fix, replace, mitigate, not-affected or accept. not-affected also needs justification (an OpenVEX one, such as vulnerable_code_not_in_execute_path); accept also needs until (a date).'
+readonly decisions_guide='The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
+
+Scan fields:
+dependency: the image, without its tag. version: its tag.
+finding: the ID of the finding, such as a CVE.
+severity: HIGH or CRITICAL, as Trivy rates it.
+packages: each vulnerable package by its full ID at its installed version, such as pkg:apk/alpine/busybox@1.37.0-r32. When these or the files change, a decided entry becomes undecided again.
+files: for a program with the vulnerable library built in, the files in the image that hold it, such as usr/local/bin/traefik; empty for system packages. An accepted entry names these files in the allow list, or its packages when empty.
+fixed_in: the versions with the fix, as Trivy reports them; empty when none exists yet.
+
+Decision fields:
+impact: what the finding could do here, such as a crash.
+risk: how likely and how bad that is here, such as reachable only from inside the cluster.
+action: undecided, upgrade, fix, replace, mitigate, not-affected or accept. not-affected writes a statement in vex.openvex.json, and accept an entry in .trivyignore.yaml; the others write no exception, so the scan still stops on the finding.
+reason: why the action fits. It becomes the impact_statement of the VEX statement, or the statement of the allow list entry.
+justification: for not-affected only, an OpenVEX justification, such as vulnerable_code_not_in_execute_path.
+until: for accept only, the date the allow list entry ends, after which the scan stops on the finding again.
+reviewed: the date the decision was last reviewed.
+'
 
 source scripts/lib/registry.sh
 source scripts/lib/images.sh
@@ -68,7 +85,7 @@ findings_step() {
   image_findings "$image" --quiet --format json --output "$work_dir/$number.json"
 }
 
-# finding_rows: prints one JSON line per finding and package in a Trivy report, with its image, finding, severity, package@version, fixed version, and, for a program's own libraries, the file in the image.
+# finding_rows: prints one JSON line per finding and package in a Trivy report, with its image, finding, severity, package (its full ID, without qualifiers such as the distro, or name@version when Trivy gives no full ID), fixed version, and, for a program's own libraries, the file in the image.
 # Use it as: finding_rows "<Trivy report>"
 finding_rows() {
   local report=$1
@@ -83,7 +100,7 @@ finding_rows() {
             "image": $image,
             "finding": .VulnerabilityID,
             "severity": .Severity,
-            "package": .PkgName + "@" + .InstalledVersion,
+            "package": ((.PkgIdentifier.PURL // (.PkgName + "@" + .InstalledVersion)) | sub("\\?.*$"; "")),
             "fixed": (.FixedVersion // ""),
             "file": (if $class == "lang-pkgs" then $target else "" end)
           }
@@ -125,7 +142,7 @@ current_findings() {
   group_findings "$work_dir/rows.jsonl" > "$work_dir/now.yaml"
 }
 
-# merge_decisions: prints today's findings, each with its decision from the previous decisions file, and a review_status: added (a new undecided entry), kept, or reopened (undecided again, as its packages changed, keeping its reason).
+# merge_decisions: prints today's findings, each with its decision from the previous decisions file, and a review_status: added (a new undecided entry), kept, or reopened (undecided again, as its packages or files changed, keeping its reason).
 # Use it as: merge_decisions "<today's findings>" "<previous decisions file>"
 merge_decisions() {
   local now=$1 previous=$2
@@ -147,7 +164,7 @@ merge_decisions() {
                 else
                   ($match[0] | pick(["impact", "risk", "action", "reason", "justification", "until", "reviewed"]))
                   + (
-                      if $match[0].action != "undecided" and ($match[0].packages | sort | join(",")) != ($entry.packages | sort | join(",")) then
+                      if $match[0].action != "undecided" and (($match[0].packages | sort | join(",")) != ($entry.packages | sort | join(",")) or (($match[0].files // []) | sort | join(",")) != ($entry.files | sort | join(","))) then
                         {"action": "undecided", "review_status": "reopened"}
                       else
                         {"review_status": "kept"}

@@ -1,0 +1,133 @@
+# The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
+
+# Scan fields:
+# dependency: the image, without its tag. version: its tag.
+# finding: the ID of the finding, such as a CVE.
+# severity: HIGH or CRITICAL, as Trivy rates it.
+# packages: each vulnerable package by its full ID at its installed version, such as pkg:apk/alpine/busybox@1.37.0-r32. When these or the files change, a decided entry becomes undecided again.
+# files: for a program with the vulnerable library built in, the files in the image that hold it, such as usr/local/bin/traefik; empty for system packages. An accepted entry names these files in the allow list, or its packages when empty.
+# fixed_in: the versions with the fix, as Trivy reports them; empty when none exists yet.
+
+# Decision fields:
+# impact: what the finding could do here, such as a crash.
+# risk: how likely and how bad that is here, such as reachable only from inside the cluster.
+# action: undecided, upgrade, fix, replace, mitigate, not-affected or accept. not-affected writes a statement in vex.openvex.json, and accept an entry in .trivyignore.yaml; the others write no exception, so the scan still stops on the finding.
+# reason: why the action fits. It becomes the impact_statement of the VEX statement, or the statement of the allow list entry.
+# justification: for not-affected only, an OpenVEX justification, such as vulnerable_code_not_in_execute_path.
+# until: for accept only, the date the allow list entry ends, after which the scan stops on the finding again.
+# reviewed: the date the decision was last reviewed.
+dependencies:
+  - dependency: fluent/fluent-bit
+    version: 5.2.1
+    findings:
+      - finding: CVE-2026-136270
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libc6@2.41-12%2Bdeb13u5
+        files: []
+        fixed_in:
+          - 2.41-12+deb13u6
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "glibc uses the OUTPUT_CHARSET environment variable without sanitizing it. In the log reader and log collector containers, every environment variable comes from this project's own manifests and chart values, and Fluent Bit takes no input that can change its environment, so an attacker can't set it. Fixed in Debian's 2.41-12+deb13u6, not yet in a Fluent Bit image."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
+        until: ""
+        reviewed: "2026-12-10"
+      - finding: CVE-2026-12064
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7
+        files: []
+        fixed_in: []
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "curl skips the SSH host check only when the curl tool runs a schemeless URL with --proto-default sftp or scp. The Fluent Bit image has no curl tool, and its settings use no SFTP or SCP."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-10"
+      - finding: CVE-2026-8458
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libcurl4t64@8.14.1-2%2Bdeb13u7
+        files: []
+        fixed_in: []
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "libcurl connection reuse across HTTP Negotiate logins. The log reader makes no outgoing requests and logs in nowhere."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-10"
+      - finding: CVE-2026-137717
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "An unauthenticated AS-REQ with many padata elements exhausts the stack of a KDC, the Kerberos server. Fluent Bit is not a KDC, and the log reader and log collector have no Kerberos login set up, so they never parse an AS-REQ; the Kerberos libraries are only in the image because Debian's packages pull them in. Fixed in MIT krb5 1.22.4, not yet in Debian 13 or a Fluent Bit image."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-10"
+      - finding: CVE-2026-107494
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1
+        files: []
+        fixed_in:
+          - 3.5.10-1~deb13u1
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "OpenSSL QUIC frame queueing overload. Nothing in the log reader uses QUIC."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-10"
+      - finding: CVE-2026-124709
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1
+        files: []
+        fixed_in:
+          - 3.5.10-1~deb13u1
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "OpenSSL QUIC server stream memory leak. The log reader runs no QUIC server."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-10"
+      - finding: CVE-2026-16742
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsystemd0@257.13-1~deb13u1
+        files: []
+        fixed_in: []
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "systemd-homed local privilege escalation. The log reader container runs no systemd-homed and has no logged-in users."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-10"
+      - finding: CVE-2026-124851
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1
+        files: []
+        fixed_in:
+          - 1.5.7+dfsg-1+deb13u1
+        impact: ""
+        risk: ""
+        action: not-affected
+        reason: "zstd leaks leftover memory into the output of crafted compressed data. The log reader decompresses nothing: lines arrive as plain syslog text from nginx in the same pod."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-10"

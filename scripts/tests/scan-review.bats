@@ -31,8 +31,8 @@ setup() {
 # GIVEN an image with one finding in two packages
 # WHEN the review runs
 # THEN the decisions file has one entry for the finding
-# AND it names both packages with their versions, the file, the severity and both fixed versions
-@test "given an image with one finding in two packages, when the review runs, then the decisions file has one entry for the finding and it names both packages with their versions, the file, the severity and both fixed versions" {
+# AND it names both packages by their full IDs, the file, the severity and both fixed versions
+@test "given an image with one finding in two packages, when the review runs, then the decisions file has one entry for the finding and it names both packages by their full IDs, the file, the severity and both fixed versions" {
   # Arrange
   stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12), $(finding_json CVE-2026-1 golang.org/x/net v0.62.0 0.64.0)"
 
@@ -41,7 +41,7 @@ setup() {
 
   # Assert
   run yq -o json -I0 '.dependencies[].findings[] | pick(["finding", "severity", "packages", "files", "fixed_in"])' "$GITOPS/security/exceptions.yaml"
-  assert_output '{"finding":"CVE-2026-1","severity":"HIGH","packages":["golang.org/x/net@v0.62.0","stdlib@v1.26.6"],"files":["bin/tool"],"fixed_in":["0.64.0","1.26.12"]}'
+  assert_output '{"finding":"CVE-2026-1","severity":"HIGH","packages":["pkg:golang/golang.org/x/net@v0.62.0","pkg:golang/stdlib@v1.26.6"],"files":["bin/tool"],"fixed_in":["0.64.0","1.26.12"]}'
 }
 
 # GIVEN no decisions file yet
@@ -50,6 +50,7 @@ setup() {
 # AND its impact, risk and reason are empty
 @test "given no decisions file yet, when the review runs, then each finding's entry is undecided and its impact, risk and reason are empty" {
   # Arrange
+  remove_decisions
   stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12)"
 
   # Act
@@ -65,7 +66,7 @@ setup() {
 # THEN the entry keeps its impact, risk, action, reason, end date and review date
 @test "given a decided entry whose finding is still found in the same package, when the review runs, then the entry keeps its impact, risk, action, reason, end date and review date" {
   # Arrange
-  set_decisions "$(decided_entries CVE-2026-1 stdlib@v1.26.6 'Only the local machine can reach it.')"
+  set_decisions "$(decided_entries CVE-2026-1 pkg:golang/stdlib@v1.26.6 'Only the local machine can reach it.')"
   stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12)"
 
   # Act
@@ -82,7 +83,7 @@ setup() {
 # THEN the new finding is added as an undecided entry
 @test "given a decisions file with one decided entry, when the review runs and finds a new finding too, then the new finding is added as an undecided entry" {
   # Arrange
-  set_decisions "$(decided_entries CVE-2026-1 stdlib@v1.26.6 'Only the local machine can reach it.')"
+  set_decisions "$(decided_entries CVE-2026-1 pkg:golang/stdlib@v1.26.6 'Only the local machine can reach it.')"
   stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12), $(finding_json CVE-2026-2 stdlib v1.26.6 1.26.12)"
 
   # Act
@@ -98,7 +99,7 @@ setup() {
 # THEN the entry is dropped
 @test "given a decided entry whose finding is gone, when the review runs, then the entry is dropped" {
   # Arrange
-  set_decisions "$(decided_entries CVE-2026-1 stdlib@v1.26.6 'Only the local machine can reach it.')"
+  set_decisions "$(decided_entries CVE-2026-1 pkg:golang/stdlib@v1.26.6 'Only the local machine can reach it.')"
   stub_scan_findings "$(finding_json CVE-2026-2 stdlib v1.26.6 1.26.12)"
 
   # Act
@@ -116,7 +117,7 @@ setup() {
 # AND it keeps its earlier reason
 @test "given a decided entry whose finding is still found, when the review runs and the finding's package has a new version, then the entry is undecided again and it keeps its earlier reason" {
   # Arrange
-  set_decisions "$(decided_entries CVE-2026-1 stdlib@v1.26.6 'Only the local machine can reach it.')"
+  set_decisions "$(decided_entries CVE-2026-1 pkg:golang/stdlib@v1.26.6 'Only the local machine can reach it.')"
   stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.9 1.26.12)"
 
   # Act
@@ -154,7 +155,7 @@ setup() {
 # AND how many are kept and still undecided
 @test "given a decisions file with three decided entries, when the review runs and finds one of them in the same package, one in a new version, a new finding, and not the third, then it prints the added, reopened and dropped entries and how many are kept and still undecided" {
   # Arrange
-  set_decisions "$(decided_entries CVE-2026-1 stdlib@v1.26.6 'Kept.' CVE-2026-2 stdlib@v1.26.6 'Reopened.' CVE-2026-3 stdlib@v1.26.6 'Dropped.')"
+  set_decisions "$(decided_entries CVE-2026-1 pkg:golang/stdlib@v1.26.6 'Kept.' CVE-2026-2 pkg:golang/stdlib@v1.26.6 'Reopened.' CVE-2026-3 pkg:golang/stdlib@v1.26.6 'Dropped.')"
   stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12), $(finding_json CVE-2026-2 stdlib v1.26.9 1.26.12), $(finding_json CVE-2026-4 stdlib v1.26.6 1.26.12)"
 
   # Act

@@ -35,13 +35,13 @@ SCRIPT
   chmod +x "$file"
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the six scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the seven scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to, and an empty decisions file with the exception files written from it lets the exceptions check pass.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
   git init --quiet --initial-branch=main "$dir"
   mkdir "$dir/scripts"
-  cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$source/scripts/main-check.sh" "$source/scripts/scan-review.sh" "$dir/scripts/"
+  cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$source/scripts/main-check.sh" "$source/scripts/scan-review.sh" "$source/scripts/exceptions.sh" "$dir/scripts/"
   cp "$source/.gitignore" "$dir/"
   cp -R "$source/scripts/lib" "$dir/scripts/"
   printf '#!/usr/bin/env bash\necho "script-tests.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/script-tests.sh"
@@ -53,6 +53,9 @@ make_gitops_repo() {
   printf 'images:\n- digest: %s\n  name: localhost:5001/calendar-notes-web\n  newTag: 0.1.0\n' "$pinned_fingerprint" > "$dir/base/kustomization.yaml"
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
   mkdir "$dir/.githooks" && make_fake_start_pipeline "$dir/.githooks/start-pipeline"
+  mkdir "$dir/security"
+  printf 'dependencies: []\n' > "$dir/security/exceptions.yaml"
+  "$dir/scripts/exceptions.sh" > /dev/null
   git -C "$dir" add --all && git -C "$dir" commit --quiet --message "Start"
 }
 
@@ -203,11 +206,11 @@ stub_scan_findings() {
   export FAKE_SCAN_REPORT="{\"ArtifactName\": \"quay.io/example/tool:1.0\", \"Results\": [{\"Target\": \"bin/tool\", \"Class\": \"lang-pkgs\", \"Vulnerabilities\": [$findings]}]}"
 }
 
-# finding_json: prints one Trivy finding, rated HIGH.
+# finding_json: prints one Trivy finding in a Go program's library, rated HIGH, with the package's full ID.
 # Use it as: finding_json "<finding>" "<package>" "<version>" "<fixed version>"
 finding_json() {
   local finding=$1 package=$2 version=$3 fixed=$4
-  printf '{"VulnerabilityID": "%s", "Severity": "HIGH", "PkgName": "%s", "InstalledVersion": "%s", "FixedVersion": "%s"}' "$finding" "$package" "$version" "$fixed"
+  printf '{"VulnerabilityID": "%s", "Severity": "HIGH", "PkgName": "%s", "InstalledVersion": "%s", "PkgIdentifier": {"PURL": "pkg:golang/%s@%s"}, "FixedVersion": "%s"}' "$finding" "$package" "$version" "$package" "$version" "$fixed"
 }
 
 # set_decisions: writes the throwaway repo's decisions file, security/exceptions.yaml, as a review left it.
@@ -219,7 +222,7 @@ set_decisions() {
 }
 
 # decided_entries: prints a decisions file with decided entries for the third-party image: each finding accepted for one package, with a reason.
-# Use it as: decided_entries "<finding>" "<package@version>" "<reason>" [ "<finding>" "<package@version>" "<reason>" ... ]
+# Use it as: decided_entries "<finding>" "<package ID>" "<reason>" [ "<finding>" "<package@version>" "<reason>" ... ]
 decided_entries() {
   printf 'dependencies:\n  - dependency: quay.io/example/tool\n    version: "1.0"\n    findings:\n'
   while [ $# -ge 3 ]; do
@@ -233,4 +236,25 @@ decided_entries() {
 decision() {
   local finding=$1 field=$2
   FINDING="$finding" yq ".dependencies[].findings[] | select(.finding == strenv(FINDING)) | .$field" "$GITOPS/security/exceptions.yaml"
+}
+
+# remove_decisions: removes the throwaway repo's decisions file, as before the first review.
+remove_decisions() {
+  rm "$GITOPS/security/exceptions.yaml"
+}
+
+# decisions_with: prints a decisions file with one entry per dependency given, each decided with an action, for one package and, for a program's own library, its file. Each entry's reason is "Reason for <finding>.", a not-affected one's justification is vulnerable_code_not_in_execute_path, and an accepted one ends on 2027-01-17.
+# Use it as: decisions_with "<dependency>" "<finding>" "<action>" "<package ID>" "<file, or empty>" [ ... five more ... ]
+decisions_with() {
+  printf 'dependencies:\n'
+  while [ $# -ge 5 ]; do
+    printf '  - dependency: %s\n    version: "1.0"\n    findings:\n      - finding: %s\n        severity: HIGH\n        packages:\n          - %s\n        files: [%s]\n        fixed_in: []\n        impact: Crash\n        risk: Local only\n        action: %s\n        reason: Reason for %s.\n        justification: vulnerable_code_not_in_execute_path\n        until: "2027-01-17"\n        reviewed: "2026-12-18"\n' "$1" "$2" "$4" "$5" "$3" "$2"
+    shift 5
+  done
+}
+
+# change_allow_list: on the current test branch, adds an entry to the allow list by hand and commits it, so it no longer matches the decisions file.
+change_allow_list() {
+  printf '  - id: CVE-2026-9\n    statement: Added by hand.\n' >> "$GITOPS/.trivyignore.yaml"
+  git -C "$GITOPS" commit --quiet --all --message "Change the allow list by hand"
 }

@@ -42,6 +42,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
   - [Bats submodules installation](#bats-submodules-installation)
   - [Third-party image scan](#third-party-image-scan)
   - [Scan review](#scan-review)
+  - [Troubleshooting: Pipeline failure due to a scan finding](#troubleshooting-pipeline-failure-due-to-a-scan-finding)
   - [Load-time budget](#load-time-budget)
   - [Starting on a test branch](#starting-on-a-test-branch)
   - [Test branches](#test-branches)
@@ -64,7 +65,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 | `base/` | The shared description of the web app, and each app's pinned version and fingerprint | [Desired state](#desired-state) |
 | `prod/` | The real stack: its namespace, its route to the proxy, and the web server's log reader | [Desired state](#desired-state), [Log reader](#log-reader) |
 | `test/` | The throwaway test stack | [Desired state](#desired-state) |
-| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh` and `commit-message.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
+| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh`, `exceptions.sh` and `commit-message.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
 | `scripts/tests/` | The script tests, their mock tools, and bats as git submodules | [Script tests](#script-tests), [TESTS.md](TESTS.md) |
 | `.githooks/` | The hooks that start the pipeline on a test branch and check commit messages | [Starting on a test branch](#starting-on-a-test-branch) |
 | `lighthouse/` | The Lighthouse image and the load-time budget | [Load-time budget](#load-time-budget) |
@@ -258,7 +259,7 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 | Stage | What runs | What stops the run |
 |---|---|---|
 | Branch check | Claims the run's lock, then checks that the run is on a test branch, that every file is committed, that `main` has not moved since the branch began, and that every commit on the branch has a typed message (see [Commit messages](#commit-messages)) | Another run going; any other branch, such as `dev`; an uncommitted or untracked file, because the stages test the files on disk but the release set is recorded on the commit; `main` having moved, because the two changes were never tested together (bring the branch up to date, which starts a fresh run); or a message without a type |
-| Desired-state check | The [script tests](#script-tests), a check that every app is pinned with its full registry fingerprint, then a Kustomize build of `prod/` and `test/` | A failing script test or missing bats submodules, an app pinned without a fingerprint, or a stack that doesn't build |
+| Desired-state check | The [script tests](#script-tests), the scan exceptions against the decisions file (see [Scan review](#scan-review)), a check that every app is pinned with its full registry fingerprint, then a Kustomize build of `prod/` and `test/` | A failing script test or missing bats submodules, exception files that don't match the decisions file, an app pinned without a fingerprint, or a stack that doesn't build |
 | Third-party image scan | Trivy on every image the real stack names other than the app images, then a build and scan of the Lighthouse image (see [Third-party image scan](#third-party-image-scan)) | A high or critical finding that isn't marked as reviewed, or an image that can't be fetched or scanned |
 | Integration run | Each app's end-to-end tests from its test image, one app at a time, then the web app's [load-time budget](#load-time-budget), each in a fresh test stack through `test-stack.sh` | The first app whose tests fail, a number over its budget, or a test stack that doesn't come up |
 | Release set | Records a release set when an app or its config changed (see [Versions and release sets](#versions-and-release-sets)), commits its [changelog](#changelog) section, moves `main` forward, switches the folder to `main` and deletes the test branch | `main` can't be moved forward |
@@ -270,9 +271,9 @@ A run's output shows only in the terminal that started it, and is not kept once 
 
 ### Script tests
 
-`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh`, `pin.sh`, `main-check.sh` and `scan-review.sh` themselves, with no cluster, Docker, registry or GitHub. It needs yq. It shows each test file's passed and failed counts, then only its failed tests with why they failed, and last the total; `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them.
+`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh`, `pin.sh`, `main-check.sh`, `scan-review.sh` and `exceptions.sh` themselves, with no cluster, Docker, registry or GitHub. It needs yq. It shows each test file's passed and failed counts, then only its failed tests with why they failed, and last the total; `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them.
 
-The behavioral tests, `scripts/tests/*-run.bats` and `scripts/tests/scan-review.bats`, run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`, and come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. The promotion tests give the throwaway repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. What each test checks is in its name. The tests follow [TESTS.md](TESTS.md).
+The behavioral tests, `scripts/tests/*-run.bats`, `scripts/tests/scan-review.bats` and `scripts/tests/exceptions.bats`, run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`, and come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. The promotion tests give the throwaway repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. What each test checks is in its name. The tests follow [TESTS.md](TESTS.md).
 
 Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -294,7 +295,7 @@ Each app's image and test image are scanned in the app's own pipeline, so this s
 
 Only high and critical findings are shown, whether or not a fix exists, and any of them stops the run, after every image has been scanned, so one run shows all of them. Lower findings are left to the image scanner in the cluster. The first scan downloads Trivy's list of known problems, so it takes longer.
 
-A reviewed high or critical finding with no fixed image yet can be let through in one of two ways, depending on whether its risky code runs here.
+A reviewed high or critical finding with no fixed image yet can be let through in one of two ways, depending on whether its risky code runs here. Both files are written from the scan review's decisions file by `./scripts/exceptions.sh` (see [Scan review](#scan-review)), so they aren't edited by hand.
 
 **Not affected:** the risky code never runs here, such as an SSH flaw in a program that runs no SSH server. These are statements in `vex.openvex.json`, an [OpenVEX](https://openvex.dev) document, with the status `not_affected`, a standard justification such as `vulnerable_code_not_in_execute_path`, and the reason in `impact_statement`. Each statement names the image as its product and the vulnerable package, at its exact version, as a subcomponent. So it only covers that image, and it stops matching by itself when the package version changes, which brings the finding back for a fresh review. It has no end date:
 
@@ -313,7 +314,7 @@ A reviewed high or critical finding with no fixed image yet can be let through i
 }
 ```
 
-The image product is `pkg:oci/<image name>?repository_url=<registry>/<repository>`, with Docker Hub images under `index.docker.io`. The package is the purl Trivy reports for it, such as `pkg:golang/...`, `pkg:deb/debian/...` or `pkg:apk/alpine/...`. A statement that doesn't match leaves the finding in place, so a mistake shows up as a stopped run.
+A statement that doesn't match leaves the finding in place, so a mistake shows up as a stopped run.
 
 **Accepted for now:** the risky code does run here, but the risk is accepted until a fixed image exists. These go on the allow list, `.trivyignore.yaml`. Each entry names the finding's ID, why it is accepted, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image, under `paths` (the first column of Trivy's findings, such as `bin/prometheus`); for a system package, it is the package and its exact version, under `purls` (such as `pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1`). The same ID in another file still stops the run, and after the end date the finding stops the run again:
 
@@ -326,7 +327,7 @@ vulnerabilities:
     expired_at: 2026-12-31
 ```
 
-Before an allow list entry ends, check whether a newer image has the fix. If one does, update to it and remove the entry. If not, review the finding again and move its date.
+Before an allow list entry ends, check whether a newer image has the fix. If one does, update to it, and the next scan review drops the entry. If not, review the finding again and move its date in the decisions file.
 
 References: https://trivy.dev/latest/docs/supply-chain/vex/file/ and https://trivy.dev/latest/docs/configuration/filtering/
 
@@ -335,9 +336,19 @@ A scan review decides on every high and critical finding again, at least before 
 ```sh
 ./scripts/scan-review.sh
 ```
-It scans the same third-party images as the pipeline, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages change, when it is `undecided` again with its reason kept; a finding that is gone is dropped. Its head comment lists the fields to fill in and the actions.
+It scans the same third-party images as the pipeline, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept; a finding that is gone is dropped. Its head comment explains each field and action.
 
-The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in its impact, risk, action and reason, then commit the decisions file. The script's header says the rest.
+The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in its impact, risk, action and reason. Then write the exception files from the decisions file, and commit all three:
+```sh
+./scripts/exceptions.sh
+```
+Only two actions write an exception: `not-affected` a VEX statement, and `accept` an allow list entry; the others leave the finding to stop the run until its fix lands. The Desired-state check runs `./scripts/exceptions.sh --check`, which stops the run, showing the differences, when the exception files don't match the decisions file. Each script's header says the rest.
+
+### Troubleshooting: Pipeline failure due to a scan finding
+A run that stops at "Scan the images, high and critical findings" names each finding with its image and package. If a newer image has the fix, update to it. Otherwise, let the finding through with a decision in `security/exceptions.yaml`, not by editing `.trivyignore.yaml` or `vex.openvex.json`, which the Desired-state check refuses:
+1. Run `./scripts/scan-review.sh`, which adds the finding as an `undecided` entry with its packages and files filled in. To scan only the one image, copy an existing entry instead, and take its package IDs from `trivy image --format json <image>` (each finding's `PkgIdentifier.PURL`, without the part from `?`).
+2. Fill in its impact, risk, action and reason, with a justification for `not-affected` or an end date for `accept`.
+3. Run `./scripts/exceptions.sh`, then commit the decisions file and both exception files.
 
 ### Load-time budget
 
@@ -579,6 +590,6 @@ The observability stack, the metrics collector, the log store with its collector
 
 One part of it lives here, because it runs inside the web pod: the web server's log reader, [Fluent Bit](https://fluentbit.io), in the real stack only. It turns nginx's request events into numbers, requests, errors and response times, for the metrics collector. Its settings are in `prod/log-reader.yaml`, and `prod/log-reader-patch.yaml` adds it to the pod, pinned to one exact version, with the annotations the metrics collector's scrape job reads. Its field names must match the `event` format in the web repo's `nginx.conf`.
 
-It uses the same Fluent Bit image as the log collector in `calendar-notes-platform`, so both share one version and one set of reviewed scan findings: its "not affected" statements are in both repos' `vex.openvex.json`. To update it, change the image tag in `prod/log-reader-patch.yaml` and in the platform's `observability/log-collector-values.yaml` together.
+It uses the same Fluent Bit image as the log collector in `calendar-notes-platform`, so both share one version and one set of reviewed scan findings: its decisions are in both repos' `security/exceptions.yaml`, which write the "not affected" statements in each `vex.openvex.json`. To update it, change the image tag in `prod/log-reader-patch.yaml` and in the platform's `observability/log-collector-values.yaml` together.
 
 To check its numbers, see the `calendar-notes-platform` README, Check the web server's numbers.

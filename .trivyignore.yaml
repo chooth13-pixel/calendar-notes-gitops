@@ -1,6 +1,3 @@
-# The allow list of the third-party image scan: high or critical findings whose risky code does run here, reviewed and accepted for now because no fixed image exists yet. Trivy skips each one until its end date, after which it stops the run again.
-# Findings whose risky code never runs here are not listed here: they are "not affected" statements in vex.openvex.json, which have no end date and stop matching when the package version changes.
-# Each entry names the finding's ID, why it is accepted, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image (paths); for a system package, it is the package and its exact version (purls). The same ID elsewhere still stops the run.
-# Reviewed on 2026-11-25, 2026-11-26 and 2026-11-27.
-# None of the images this repo names has an accepted finding today. The observability stack's images have their own allow list, in calendar-notes-platform.
+# Made by ./scripts/exceptions.sh from security/exceptions.yaml: edit that file, not this one.
+# The allow list of the third-party image scan: high or critical findings whose risky code does run here, reviewed and accepted for now. Trivy skips each one until its end date, after which it stops the run again. Each entry names the files in the image (paths) for a program's own libraries, or the packages (purls) for system packages, so the same finding elsewhere still stops the run.
 vulnerabilities: []
