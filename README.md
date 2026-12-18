@@ -336,7 +336,7 @@ A scan review decides on every high and critical finding again, at least before 
 ```sh
 ./scripts/scan-review.sh
 ```
-It scans the same third-party images as the pipeline, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept; a finding that is gone is dropped. Its head comment explains each field and action.
+It scans the same third-party images as the pipeline, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its title, description, packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept; a finding that is gone is dropped. Its head comment explains each field and action.
 
 The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in its impact, risk, action and reason. Then write the exception files from the decisions file, and commit all three:
 ```sh

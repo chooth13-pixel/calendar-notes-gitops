@@ -27,6 +27,8 @@ readonly decisions_guide='The scan review decisions: one entry per high or criti
 Scan fields:
 dependency: the image, without its tag. version: its tag.
 finding: the ID of the finding, such as a CVE.
+title: what the finding is: Trivy's title, or the first sentence of its description when Trivy's title is missing or cut off.
+description: what the finding is, in full, as Trivy describes it; empty when Trivy gives none.
 severity: HIGH or CRITICAL, as Trivy rates it.
 packages: each vulnerable package by its full ID at its installed version, such as pkg:apk/alpine/busybox@1.37.0-r32. When these or the files change, a decided entry becomes undecided again.
 files: for a program with the vulnerable library built in, the files in the image that hold it, such as usr/local/bin/traefik; empty for system packages. An accepted entry names these files in the allow list, or its packages when empty.
@@ -85,7 +87,8 @@ findings_step() {
   image_findings "$image" --quiet --format json --output "$work_dir/$number.json"
 }
 
-# finding_rows: prints one JSON line per finding and package in a Trivy report, with its image, finding, severity, package (its full ID, without qualifiers such as the distro, or name@version when Trivy gives no full ID), fixed version, and, for a program's own libraries, the file in the image.
+# finding_rows: prints one JSON line per finding and package in a Trivy report, with its image, finding, title (Trivy's, or the first sentence of the description when Trivy's is missing or cut off with " ..."), description, severity, package (its full ID, without qualifiers such as the distro, or name@version when Trivy gives no full ID), fixed version, and, for a program's own libraries, the file in the image.
+# Reason: Trivy's title for a Go library's finding is its description cut off at about 70 characters.
 # Use it as: finding_rows "<Trivy report>"
 finding_rows() {
   local report=$1
@@ -99,6 +102,8 @@ finding_rows() {
         | {
             "image": $image,
             "finding": .VulnerabilityID,
+            "title": (if ((.Title // "") == "" or ((.Title // "") | test(" \\.\\.\\.$"))) then ((.Description // "") | split("\n") | (.[0] // "") | sub("\\. .*$"; ".")) else .Title end),
+            "description": (.Description // ""),
             "severity": .Severity,
             "package": ((.PkgIdentifier.PURL // (.PkgName + "@" + .InstalledVersion)) | sub("\\?.*$"; "")),
             "fixed": (.FixedVersion // ""),
@@ -123,6 +128,8 @@ group_findings() {
           group_by(.finding)
           | map({
               "finding": .[0].finding,
+              "title": .[0].title,
+              "description": .[0].description,
               "severity": .[0].severity,
               "packages": (map(.package) | unique | sort),
               "files": (map(.file) | map(select(. != "")) | unique | sort),

@@ -44,6 +44,38 @@ setup() {
   assert_output '{"finding":"CVE-2026-1","severity":"HIGH","packages":["pkg:golang/golang.org/x/net@v0.62.0","pkg:golang/stdlib@v1.26.6"],"files":["bin/tool"],"fixed_in":["0.64.0","1.26.12"]}'
 }
 
+# GIVEN an image with a finding that has a title 
+# AND a description
+# WHEN the review runs
+# THEN the finding's entry has its title 
+# AND description, right after its ID
+@test "given an image with a finding that has a title and a description, when the review runs, then the finding's entry has its title and description, right after its ID" {
+  # Arrange
+  stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12 'Crash when parsing a header' 'A crafted header crashes the parser. Parsing now checks it.')"
+
+  # Act
+  run "$GITOPS/scripts/scan-review.sh"
+
+  # Assert
+  run yq -o json -I0 '.dependencies[].findings[] | to_entries | .[0:3] | from_entries' "$GITOPS/security/exceptions.yaml"
+  assert_output '{"finding":"CVE-2026-1","title":"Crash when parsing a header","description":"A crafted header crashes the parser. Parsing now checks it."}'
+}
+
+# GIVEN an image with a finding whose title is cut off
+# WHEN the review runs
+# THEN the finding's title is the first sentence of its description
+@test "given an image with a finding whose title is cut off, when the review runs, then the finding's title is the first sentence of its description" {
+  # Arrange
+  stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12 'A crafted header could cause ex ...' 'A crafted header could cause excessive allocations. Parsing now limits them.')"
+
+  # Act
+  run "$GITOPS/scripts/scan-review.sh"
+
+  # Assert
+  run decision CVE-2026-1 title
+  assert_output "A crafted header could cause excessive allocations."
+}
+
 # GIVEN no decisions file yet
 # WHEN the review runs
 # THEN each finding's entry is undecided

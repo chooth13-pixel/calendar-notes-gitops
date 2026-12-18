@@ -206,11 +206,11 @@ stub_scan_findings() {
   export FAKE_SCAN_REPORT="{\"ArtifactName\": \"quay.io/example/tool:1.0\", \"Results\": [{\"Target\": \"bin/tool\", \"Class\": \"lang-pkgs\", \"Vulnerabilities\": [$findings]}]}"
 }
 
-# finding_json: prints one Trivy finding in a Go program's library, rated HIGH, with the package's full ID.
-# Use it as: finding_json "<finding>" "<package>" "<version>" "<fixed version>"
+# finding_json: prints one Trivy finding in a Go program's library, rated HIGH, with the package's full ID, a title ("Title of <finding>" unless given) and a description (empty unless given).
+# Use it as: finding_json "<finding>" "<package>" "<version>" "<fixed version>" [ "<title>" "<description>" ]
 finding_json() {
-  local finding=$1 package=$2 version=$3 fixed=$4
-  printf '{"VulnerabilityID": "%s", "Severity": "HIGH", "PkgName": "%s", "InstalledVersion": "%s", "PkgIdentifier": {"PURL": "pkg:golang/%s@%s"}, "FixedVersion": "%s"}' "$finding" "$package" "$version" "$package" "$version" "$fixed"
+  local finding=$1 package=$2 version=$3 fixed=$4 title=${5-Title of $1} description=${6-}
+  printf '{"VulnerabilityID": "%s", "Title": "%s", "Description": "%s", "Severity": "HIGH", "PkgName": "%s", "InstalledVersion": "%s", "PkgIdentifier": {"PURL": "pkg:golang/%s@%s"}, "FixedVersion": "%s"}' "$finding" "$title" "$description" "$package" "$version" "$package" "$version" "$fixed"
 }
 
 # set_decisions: writes the throwaway repo's decisions file, security/exceptions.yaml, as a review left it.
