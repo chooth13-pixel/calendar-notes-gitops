@@ -35,13 +35,14 @@ SCRIPT
   chmod +x "$file"
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the five scripts and their shared scripts/lib/, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the six scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
   git init --quiet --initial-branch=main "$dir"
   mkdir "$dir/scripts"
-  cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$source/scripts/main-check.sh" "$dir/scripts/"
+  cp "$source/scripts/pipeline.sh" "$source/scripts/promote.sh" "$source/scripts/test-stack.sh" "$source/scripts/pin.sh" "$source/scripts/main-check.sh" "$source/scripts/scan-review.sh" "$dir/scripts/"
+  cp "$source/.gitignore" "$dir/"
   cp -R "$source/scripts/lib" "$dir/scripts/"
   printf '#!/usr/bin/env bash\necho "script-tests.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/script-tests.sh"
   chmod +x "$dir/scripts/script-tests.sh"
@@ -193,4 +194,43 @@ set_pipeline_branch() {
   git -C "$GITOPS" switch --quiet -c "test/pipeline-$name" main
   echo "$name" >> "$GITOPS/NOTES.md"
   git -C "$GITOPS" add NOTES.md && git -C "$GITOPS" commit --quiet --message "Change a doc: $name"
+}
+
+# stub_scan_findings: sets the Trivy report the mock trivy writes for each image the scan review scans: the real stack's third-party image, quay.io/example/tool:1.0, with the given findings in its program, bin/tool.
+# Use it as: stub_scan_findings "<finding objects, comma-separated>", each made with finding_json
+stub_scan_findings() {
+  local findings=$1
+  export FAKE_SCAN_REPORT="{\"ArtifactName\": \"quay.io/example/tool:1.0\", \"Results\": [{\"Target\": \"bin/tool\", \"Class\": \"lang-pkgs\", \"Vulnerabilities\": [$findings]}]}"
+}
+
+# finding_json: prints one Trivy finding, rated HIGH.
+# Use it as: finding_json "<finding>" "<package>" "<version>" "<fixed version>"
+finding_json() {
+  local finding=$1 package=$2 version=$3 fixed=$4
+  printf '{"VulnerabilityID": "%s", "Severity": "HIGH", "PkgName": "%s", "InstalledVersion": "%s", "FixedVersion": "%s"}' "$finding" "$package" "$version" "$fixed"
+}
+
+# set_decisions: writes the throwaway repo's decisions file, security/exceptions.yaml, as a review left it.
+# Use it as: set_decisions "<YAML>"
+set_decisions() {
+  local decisions=$1
+  mkdir -p "$GITOPS/security"
+  printf '%s\n' "$decisions" > "$GITOPS/security/exceptions.yaml"
+}
+
+# decided_entries: prints a decisions file with decided entries for the third-party image: each finding accepted for one package, with a reason.
+# Use it as: decided_entries "<finding>" "<package@version>" "<reason>" [ "<finding>" "<package@version>" "<reason>" ... ]
+decided_entries() {
+  printf 'dependencies:\n  - dependency: quay.io/example/tool\n    version: "1.0"\n    findings:\n'
+  while [ $# -ge 3 ]; do
+    printf '      - finding: %s\n        severity: HIGH\n        packages:\n          - %s\n        files:\n          - bin/tool\n        fixed_in: []\n        impact: Crash\n        risk: Local only\n        action: accept\n        reason: %s\n        justification: ""\n        until: "2027-01-17"\n        reviewed: "2026-12-18"\n' "$1" "$2" "$3"
+    shift 3
+  done
+}
+
+# decision: prints one field of one finding's entry in the throwaway repo's decisions file.
+# Use it as: decision "<finding>" "<field>"
+decision() {
+  local finding=$1 field=$2
+  FINDING="$finding" yq ".dependencies[].findings[] | select(.finding == strenv(FINDING)) | .$field" "$GITOPS/security/exceptions.yaml"
 }

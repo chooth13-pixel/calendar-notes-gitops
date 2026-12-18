@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+#
+# Runs a scan review of every third-party image the real stack (prod/) names: it scans them with no exceptions, and updates the decisions file, security/exceptions.yaml, for a person to decide on each high and critical finding: upgrade, fix, replace, mitigate, mark it not affected, or accept it for now. It leaves out the app images.
+#
+#   Decisions file: security/exceptions.yaml, grouped by dependency (an image), one entry per finding. A new finding is added as an undecided draft. A decided one keeps its decision, unless its packages changed, which makes it undecided again, keeping its reason. A finding that is gone is dropped.
+#   Summary:        the entries added, reopened and dropped, and how many are kept and still undecided.
+#
+# It needs kubectl, yq, Trivy and the internet, but no cluster. It commits nothing.
+#
+# Use it as: ./scripts/scan-review.sh
+# Its script conventions are in SCRIPTS.md.
+
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+
+# The kubectl, trivy and yq to use. KUBECTL, TRIVY and YQ can name other ones, such as copies that are not on the PATH.
+readonly kubectl="${KUBECTL:-kubectl}"
+readonly trivy="${TRIVY:-trivy}"
+readonly yq="${YQ:-yq}"
+
+readonly decisions="security/exceptions.yaml"
+readonly work_dir="$(mktemp -d)"
+
+readonly decisions_guide='The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries; a person fills in impact, risk, action, reason and reviewed (a date).
+action: undecided, upgrade, fix, replace, mitigate, not-affected or accept. not-affected also needs justification (an OpenVEX one, such as vulnerable_code_not_in_execute_path); accept also needs until (a date).'
+
+source scripts/lib/registry.sh
+source scripts/lib/images.sh
+source scripts/lib/scan.sh
+
+# check_tool: fails, with a message, when a tool the review needs can't be found.
+# Use it as: check_tool "<name>" "<path>" "<setting>"
+check_tool() {
+  local name=$1 path=$2 setting=$3
+  command -v "$path" > /dev/null && return 0
+  echo "$name was not found at \"$path\". Install it, or name it in $setting (see README.md, Scan review)." >&2
+  return 1
+}
+
+# check_tools: fails at the first tool the review needs that can't be found.
+check_tools() {
+  check_tool kubectl "$kubectl" KUBECTL && check_tool trivy "$trivy" TRIVY && check_tool yq "$yq" YQ
+}
+
+# list_images: prints every third-party image the real stack names, once each. It fails when a file does not build, or when no image is found, because the real stack always names some.
+list_images() {
+  local images
+  images=$(third_party_images) || return 1
+  [ -n "$images" ] || { echo "No third-party images found in prod/." >&2; return 1; }
+  printf '%s\n' "$images"
+}
+
+# for_each_image: runs a step for each image in the work folder's image list, numbered in order.
+# Use it as: for_each_image <step>, which is called as: <step> "<image>" "<number>"
+for_each_image() {
+  local step=$1 image count=0
+  while read -r image; do
+    count=$((count + 1))
+    "$step" "$image" "$count" || return 1
+  done < "$work_dir/images"
+}
+
+# findings_step: writes one image's findings, with no allow list or VEX file, to the work folder as a Trivy report.
+# Use it as: findings_step "<image>" "<number>"
+findings_step() {
+  local image=$1 number=$2
+  image_findings "$image" --quiet --format json --output "$work_dir/$number.json"
+}
+
+# finding_rows: prints one JSON line per finding and package in a Trivy report, with its image, finding, severity, package@version, fixed version, and, for a program's own libraries, the file in the image.
+# Use it as: finding_rows "<Trivy report>"
+finding_rows() {
+  local report=$1
+  "$yq" -p json -o json -I0 '
+    .ArtifactName as $image
+    | [
+        .Results[]
+        | .Target as $target
+        | .Class as $class
+        | (.Vulnerabilities // [])[]
+        | {
+            "image": $image,
+            "finding": .VulnerabilityID,
+            "severity": .Severity,
+            "package": .PkgName + "@" + .InstalledVersion,
+            "fixed": (.FixedVersion // ""),
+            "file": (if $class == "lang-pkgs" then $target else "" end)
+          }
+      ]
+    | .[]
+  ' "$report"
+}
+
+# group_findings: reads finding rows, as finding_rows prints them, and prints them in the decisions file's layout: one dependency per image, one entry per finding, with sorted lists, and no decisions yet.
+# Use it as: group_findings "<file of finding rows>"
+group_findings() {
+  local rows=$1
+  "$yq" -p json -o yaml eval-all '
+    [.]
+    | group_by(.image)
+    | map({
+        "dependency": (.[0].image | sub(":[^:/]*$"; "")),
+        "version": (.[0].image | capture(":(?<v>[^:/]*)$").v),
+        "findings": (
+          group_by(.finding)
+          | map({
+              "finding": .[0].finding,
+              "severity": .[0].severity,
+              "packages": (map(.package) | unique | sort),
+              "files": (map(.file) | map(select(. != "")) | unique | sort),
+              "fixed_in": (map(.fixed) | map(select(. != "")) | unique | sort)
+            })
+        )
+      })
+    | {"dependencies": .}
+  ' "$rows"
+}
+
+# current_findings: scans every image, and writes today's findings, in the decisions file's layout, to the work folder.
+current_findings() {
+  local report
+  for_each_image findings_step || return 1
+  for report in "$work_dir"/*.json; do finding_rows "$report" || return 1; done > "$work_dir/rows.jsonl"
+  group_findings "$work_dir/rows.jsonl" > "$work_dir/now.yaml"
+}
+
+# merge_decisions: prints today's findings, each with its decision from the previous decisions file, and a review_status: added (a new undecided entry), kept, or reopened (undecided again, as its packages changed, keeping its reason).
+# Use it as: merge_decisions "<today's findings>" "<previous decisions file>"
+merge_decisions() {
+  local now=$1 previous=$2
+  PREVIOUS="$previous" "$yq" '
+    load(strenv(PREVIOUS)) as $old
+    | .dependencies[] |= (
+        .dependency as $dependency
+        | .findings[] |= (
+            . as $entry
+            | [
+                ($old.dependencies // [])[]
+                | select(.dependency == $dependency)
+                | .findings[]
+                | select(.finding == $entry.finding)
+              ] as $match
+            | (
+                if ($match | length) == 0 then
+                  {"impact": "", "risk": "", "action": "undecided", "reason": "", "justification": "", "until": "", "reviewed": "", "review_status": "added"}
+                else
+                  ($match[0] | pick(["impact", "risk", "action", "reason", "justification", "until", "reviewed"]))
+                  + (
+                      if $match[0].action != "undecided" and ($match[0].packages | sort | join(",")) != ($entry.packages | sort | join(",")) then
+                        {"action": "undecided", "review_status": "reopened"}
+                      else
+                        {"review_status": "kept"}
+                      end
+                    )
+                end
+              ) as $decision
+            | $entry + $decision
+          )
+      )
+  ' "$now"
+}
+
+# dropped_entries: prints each entry of the previous decisions file whose finding is gone today, as "dropped <dependency> <finding>".
+# Use it as: dropped_entries "<today's findings>" "<previous decisions file>"
+dropped_entries() {
+  local now=$1 previous=$2
+  PREVIOUS="$previous" "$yq" '
+    load(strenv(PREVIOUS)) as $old
+    | [.dependencies[] | .dependency as $dependency | .findings[] | $dependency + " " + .finding] as $today
+    | [($old.dependencies // [])[] | .dependency as $dependency | .findings[] | $dependency + " " + .finding] - $today
+    | .[]
+    | "dropped " + .
+  ' "$now"
+}
+
+# changed_entries: prints each merged entry that was added or reopened, as "<review_status> <dependency> <finding>".
+# Use it as: changed_entries "<merged decisions>"
+changed_entries() {
+  local merged=$1
+  "$yq" '
+    .dependencies[]
+    | .dependency as $dependency
+    | .findings[]
+    | select(.review_status != "kept")
+    | .review_status + " " + $dependency + " " + .finding
+  ' "$merged"
+}
+
+# entry_counts: prints how many merged entries are kept, and how many are still undecided, as "<n> kept, <m> undecided".
+# Use it as: entry_counts "<merged decisions>"
+entry_counts() {
+  local merged=$1
+  "$yq" '
+    [.dependencies[].findings[]]
+    | (map(select(.review_status == "kept")) | length | tostring) + " kept, "
+      + (map(select(.action == "undecided")) | length | tostring) + " undecided"
+  ' "$merged"
+}
+
+# write_decisions: writes the merged decisions as the decisions file, without their review_status, and with the guide as its head comment.
+# Use it as: write_decisions "<merged decisions>"
+write_decisions() {
+  local merged=$1
+  GUIDE="$decisions_guide" "$yq" 'del(.dependencies[].findings[].review_status) | . head_comment = strenv(GUIDE)' "$merged" > "$decisions"
+}
+
+# previous_decisions: prints the decisions file, or an empty one before the first review.
+previous_decisions() {
+  [ -f "$decisions" ] && cat "$decisions" && return 0
+  printf 'dependencies: []\n'
+}
+
+# update_decisions: gives today's findings their decisions, prints the summary, and writes the decisions file.
+update_decisions() {
+  previous_decisions > "$work_dir/old.yaml" || return 1
+  merge_decisions "$work_dir/now.yaml" "$work_dir/old.yaml" > "$work_dir/merged.yaml" || return 1
+  dropped_entries "$work_dir/now.yaml" "$work_dir/old.yaml" && changed_entries "$work_dir/merged.yaml" && entry_counts "$work_dir/merged.yaml" || return 1
+  write_decisions "$work_dir/merged.yaml"
+}
+
+# review: scans every image and updates the decisions file.
+review() {
+  list_images > "$work_dir/images" && current_findings && update_decisions
+}
+
+main() {
+  check_tools || exit 1
+  mkdir -p security
+  review || exit 1
+  echo "Updated $decisions."
+}
+
+trap 'rm -rf "$work_dir"' EXIT
+trap 'exit 130' INT
+main

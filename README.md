@@ -1,4 +1,4 @@
-# calendar-notes-gitops
+the scan review's decisions file |# calendar-notes-gitops
 
 Part of Calendar Notes, with its docs in [`calendar-notes-docs`](https://github.com/chooth13-pixel/calendar-notes-docs) and its sibling repos [`calendar-notes-web`](https://github.com/chooth13-pixel/calendar-notes-web), [`calendar-notes-infra`](https://github.com/chooth13-pixel/calendar-notes-infra) and [`calendar-notes-platform`](https://github.com/chooth13-pixel/calendar-notes-platform).
 
@@ -41,6 +41,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
   - [Script tests](#script-tests)
   - [Bats submodules installation](#bats-submodules-installation)
   - [Third-party image scan](#third-party-image-scan)
+  - [Scan review](#scan-review)
   - [Load-time budget](#load-time-budget)
   - [Starting on a test branch](#starting-on-a-test-branch)
   - [Test branches](#test-branches)
@@ -63,11 +64,11 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 | `base/` | The shared description of the web app, and each app's pinned version and fingerprint | [Desired state](#desired-state) |
 | `prod/` | The real stack: its namespace, its route to the proxy, and the web server's log reader | [Desired state](#desired-state), [Log reader](#log-reader) |
 | `test/` | The throwaway test stack | [Desired state](#desired-state) |
-| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh` and `commit-message.sh`, with the registry helpers in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
+| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh` and `commit-message.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
 | `scripts/tests/` | The script tests, their mock tools, and bats as git submodules | [Script tests](#script-tests), [TESTS.md](TESTS.md) |
 | `.githooks/` | The hooks that start the pipeline on a test branch and check commit messages | [Starting on a test branch](#starting-on-a-test-branch) |
 | `lighthouse/` | The Lighthouse image and the load-time budget | [Load-time budget](#load-time-budget) |
-| `vex.openvex.json`, `.trivyignore.yaml` | Reviewed scan findings | [Third-party image scan](#third-party-image-scan) |
+| `vex.openvex.json`, `.trivyignore.yaml`, `security/` | Reviewed scan findings, and the scan review's decisions file | [Third-party image scan](#third-party-image-scan), [Scan review](#scan-review) |
 | `cliff.toml`, `CHANGELOG.md` | The changelog and how it is built | [Changelog](#changelog) |
 
 ## Checks
@@ -269,9 +270,9 @@ A run's output shows only in the terminal that started it, and is not kept once 
 
 ### Script tests
 
-`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh`, `pin.sh` and `main-check.sh` themselves, with no cluster, Docker, registry or GitHub. It needs yq. It shows each test file's passed and failed counts, then only its failed tests with why they failed, and last the total; `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them.
+`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh`, `pin.sh`, `main-check.sh` and `scan-review.sh` themselves, with no cluster, Docker, registry or GitHub. It needs yq. It shows each test file's passed and failed counts, then only its failed tests with why they failed, and last the total; `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them.
 
-The behavioral tests, `scripts/tests/*-run.bats`, run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`, and come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. The promotion tests give the throwaway repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. What each test checks is in its name. The tests follow [TESTS.md](TESTS.md).
+The behavioral tests, `scripts/tests/*-run.bats` and `scripts/tests/scan-review.bats`, run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`, and come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. The promotion tests give the throwaway repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. What each test checks is in its name. The tests follow [TESTS.md](TESTS.md).
 
 Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -328,6 +329,15 @@ vulnerabilities:
 Before an allow list entry ends, check whether a newer image has the fix. If one does, update to it and remove the entry. If not, review the finding again and move its date.
 
 References: https://trivy.dev/latest/docs/supply-chain/vex/file/ and https://trivy.dev/latest/docs/configuration/filtering/
+
+### Scan review
+A scan review decides on every high and critical finding again, at least before the first accepted one's end date. It needs kubectl, yq and Trivy, but no cluster:
+```sh
+./scripts/scan-review.sh
+```
+It scans the same third-party images as the pipeline, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages change, when it is `undecided` again with its reason kept; a finding that is gone is dropped. Its head comment lists the fields to fill in and the actions.
+
+The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in its impact, risk, action and reason, then commit the decisions file. The script's header says the rest.
 
 ### Load-time budget
 

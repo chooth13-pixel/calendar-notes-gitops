@@ -27,6 +27,8 @@ cd "$(dirname "$0")/.."
 
 # The registry's address and helpers, shared with promote.sh.
 source scripts/lib/registry.sh
+source scripts/lib/images.sh
+source scripts/lib/scan.sh
 
 readonly run_start=$SECONDS
 
@@ -116,12 +118,6 @@ run_stage() {
 
 ## Apps
 
-# image_names: reads built YAML and prints the value of every "image" key, one per line. Only text values count, because a chart setting can name an image with nested fields instead.
-# Use it as: "$kubectl" kustomize <folder> | image_names
-image_names() {
-  "$yq" eval --no-doc '.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")' -
-}
-
 # pinned_apps: prints each pinned app once as "<app> <version> <fingerprint>", such as "web 0.2.1 sha256:...", with "-" when it has no fingerprint. Kustomize builds base/ and joins each image's version and fingerprint into the container's image, such as "localhost:5001/calendar-notes-web:0.2.1@sha256:...", so the images read are exactly what every stack runs.
 # The sed keeps only localhost:5001/calendar-notes-<app> images, and splits each into the app, the version and the fingerprint.
 pinned_apps() {
@@ -205,17 +201,10 @@ build_stack() {
 
 ## Third-party image scan
 
-# image_lines: prints the image of every container the real stack names.
-image_lines() {
-  "$kubectl" kustomize prod | image_names
-}
-
-# list_images: writes every third-party image to the images file, once each and without the app images, which their own pipelines scan, then shows them.
+# list_images: writes every third-party image to the images file, then shows them.
 # It fails when a file does not build, or when no image is found, because the real stack always names some.
 list_images() {
-  local images
-  images=$(image_lines) || return 1
-  grep -v "^$registry/$app_prefix" <<< "$images" | sort -u > "$images_file"
+  third_party_images > "$images_file" || return 1
   [ -s "$images_file" ] || { echo "No third-party images found in prod/."; return 1; }
   cat "$images_file"
 }
@@ -225,7 +214,7 @@ list_images() {
 check_findings() {
   local image result=0
   while read -r image; do
-    "$trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --ignorefile "$allow_list" --vex "$vex_file" "$image" || result=1
+    image_findings "$image" --exit-code 1 --ignorefile "$allow_list" --vex "$vex_file" || result=1
   done < "$images_file"
   return "$result"
 }
