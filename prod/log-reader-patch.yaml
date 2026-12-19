@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
         - name: log-reader
-          image: fluent/fluent-bit:5.2.1
+          image: fluent/fluent-bit:5.2.2
           args:
             - --config=/etc/log-reader/fluent-bit.conf
           ports:

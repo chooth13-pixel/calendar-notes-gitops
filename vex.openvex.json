@@ -3,27 +3,9 @@
   "@id": "urn:calendar-notes-gitops:vex:third-party-images",
   "author": "calendar-notes-gitops maintainers",
   "tooling": "scripts/exceptions.sh",
-  "timestamp": "2026-12-10T00:00:00Z",
+  "timestamp": "2026-12-19T00:00:00Z",
   "version": 1,
   "statements": [
-    {
-      "vulnerability": {
-        "name": "CVE-2026-136270"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
-          "subcomponents": [
-            {
-              "@id": "pkg:deb/debian/libc6@2.41-12%2Bdeb13u5"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "glibc uses the OUTPUT_CHARSET environment variable without sanitizing it. In the log reader and log collector containers, every environment variable comes from this project's own manifests and chart values, and Fluent Bit takes no input that can change its environment, so an attacker can't set it. Fixed in Debian's 2.41-12+deb13u6, not yet in a Fluent Bit image."
-    },
     {
       "vulnerability": {
         "name": "CVE-2026-12064"
@@ -39,8 +21,8 @@
         }
       ],
       "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "curl skips the SSH host check only when the curl tool runs a schemeless URL with --proto-default sftp or scp. The Fluent Bit image has no curl tool, and its settings use no SFTP or SCP."
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "the flaw is in the curl command-line tool's URL handling, not in libcurl. Trivy flags libcurl4t64 because it is built from the same curl source package, but the curl tool is not in the image (code presence check)."
     },
     {
       "vulnerability": {
@@ -58,7 +40,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "libcurl connection reuse across HTTP Negotiate logins. The log reader makes no outgoing requests and logs in nowhere."
+      "impact_statement": "the flaw is in libcurl, which is in the image, but only in reusing Negotiate-authenticated connections; Fluent Bit uses no Negotiate login, so that code never runs (reachability check)."
     },
     {
       "vulnerability": {
@@ -84,44 +66,8 @@
         }
       ],
       "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "An unauthenticated AS-REQ with many padata elements exhausts the stack of a KDC, the Kerberos server. Fluent Bit is not a KDC, and the log reader and log collector have no Kerberos login set up, so they never parse an AS-REQ; the Kerberos libraries are only in the image because Debian's packages pull them in. Fixed in MIT krb5 1.22.4, not yet in Debian 13 or a Fluent Bit image."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-107494"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
-          "subcomponents": [
-            {
-              "@id": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "OpenSSL QUIC frame queueing overload. Nothing in the log reader uses QUIC."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-124709"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
-          "subcomponents": [
-            {
-              "@id": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "OpenSSL QUIC server stream memory leak. The log reader runs no QUIC server."
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "the flaw is in the KDC, the Kerberos server, which is not in the image; Trivy flags the four client libraries because they are built from the same krb5 source package (code presence check)."
     },
     {
       "vulnerability": {
@@ -138,26 +84,8 @@
         }
       ],
       "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "systemd-homed local privilege escalation. The log reader container runs no systemd-homed and has no logged-in users."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-124851"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/fluent-bit?repository_url=index.docker.io/fluent/fluent-bit",
-          "subcomponents": [
-            {
-              "@id": "pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "zstd leaks leftover memory into the output of crafted compressed data. The log reader decompresses nothing: lines arrive as plain syslog text from nginx in the same pod."
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "the flaw is in systemd-homed, which is not in the image; Trivy flags libsystemd0 because it is built from the same systemd source package. The library may run, but it does not hold the flawed code (code presence check)."
     }
   ]
 }

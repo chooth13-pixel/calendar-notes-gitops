@@ -22,7 +22,8 @@ readonly yq="${YQ:-yq}"
 readonly decisions="security/exceptions.yaml"
 readonly work_dir="$(mktemp -d)"
 
-readonly decisions_guide='The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
+IFS= read -r -d '' decisions_guide <<'GUIDE'
+The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
 
 Scan fields:
 dependency: the image, without its tag. version: its tag.
@@ -42,7 +43,8 @@ reason: why the action fits. It becomes the impact_statement of the VEX statemen
 justification: for not-affected only, an OpenVEX justification, such as vulnerable_code_not_in_execute_path.
 until: for accept only, the date the allow list entry ends, after which the scan stops on the finding again.
 reviewed: the date the decision was last reviewed.
-'
+GUIDE
+readonly decisions_guide
 
 source scripts/lib/registry.sh
 source scripts/lib/images.sh
