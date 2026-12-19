@@ -2,6 +2,24 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.41+config.1 (2026-12-19)
+
+### Added
+
+- Add a scan review script
+- Generate the scan exceptions from one decisions file
+- Record each finding's title and description in the scan review
+
+### Fixed
+
+- Restart the registry after garbage collect
+- Remove the local e2e image after each run
+
+### Other
+
+- Add the project story to the README (docs)
+- Review the scan exceptions (chore)
+
 ## release/1.0.41 (2026-12-17)
 
 ### Other
