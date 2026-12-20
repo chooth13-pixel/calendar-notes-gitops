@@ -1,7 +1,8 @@
-# The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
+# The scan review decisions: one entry per high or critical finding, grouped by image. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
 
 # Scan fields:
-# dependency: the image, without its tag. version: its tag.
+# image: the image, without its tag. version: its tag.
+# chart: the Helm chart that brings the image in, with its version; empty when no chart does, as for every image here, which the kustomize files name directly, so a fix changes the image tag.
 # finding: the ID of the finding, such as a CVE.
 # title: what the finding is: Trivy's title, or the first sentence of its description when Trivy's title is missing or cut off.
 # description: what the finding is, in full, as Trivy describes it; empty when Trivy gives none.
@@ -14,13 +15,15 @@
 # impact: what the finding could do here, such as a crash.
 # risk: how likely and how bad that is here, such as reachable only from inside the cluster.
 # action: undecided, upgrade, fix, replace, mitigate, not-affected or accept. not-affected writes a statement in vex.openvex.json, and accept an entry in .trivyignore.yaml; the others write no exception, so the scan still stops on the finding.
+# previous_action: the action a decided entry had before the review made it undecided again, as its packages or files changed, filled in by the review; empty once the entry is decided again.
 # reason: why the action fits. It becomes the impact_statement of the VEX statement, or the statement of the allow list entry.
 # justification: for not-affected only, an OpenVEX justification, such as vulnerable_code_not_in_execute_path.
 # until: for accept only, the date the allow list entry ends, after which the scan stops on the finding again.
 # reviewed: the date the decision was last reviewed.
-dependencies:
-  - dependency: localhost:5001/calendar-notes-web
+images:
+  - image: localhost:5001/calendar-notes-web
     version: 1.0.41
+    chart: ""
     findings:
       - finding: CVE-2026-124747
         title: 'busybox: Heap buffer overflow in wget FTP resume when the resume offset exceeds the reported file size'
@@ -36,12 +39,14 @@ dependencies:
         impact: "a hostile FTP server could overflow memory in busybox's wget while it resumes a download."
         risk: "none here. nginx never runs wget or ssl_client; busybox is only the image's shell."
         action: not-affected
+        previous_action: ""
         reason: "the fixed busybox (1.38.0-r12) isn't yet in Alpine's packages for the processor type the web image is built for, so it can't be upgraded yet; the daily package upgrade picks it up. The flaw is in busybox's wget, in resuming an FTP download. busybox is only the image's shell, and nginx never runs wget or ssl_client, so that code never runs (reachability check)."
         justification: "vulnerable_code_not_in_execute_path"
         until: ""
         reviewed: "2026-12-20"
-  - dependency: fluent/fluent-bit
+  - image: fluent/fluent-bit
     version: 5.2.2
+    chart: ""
     findings:
       - finding: CVE-2026-12064
         title: 'curl: curl: SSH host verification bypass when using schemeless URLs with SFTP/SCP'
@@ -64,6 +69,7 @@ dependencies:
         impact: the curl command-line tool could connect to an SFTP or SCP server without checking its host key.
         risk: none here. The flawed code is in the curl tool, which the image doesn't hold; only the libcurl library is there, and Fluent Bit makes no SFTP or SCP connections.
         action: not-affected
+        previous_action: ""
         reason: the flaw is in the curl command-line tool's URL handling, not in libcurl. Trivy flags libcurl4t64 because it is built from the same curl source package, but the curl tool is not in the image (code presence check).
         justification: vulnerable_code_not_present
         until: ""
@@ -90,6 +96,7 @@ dependencies:
         impact: a request could reuse a connection logged in to a different Negotiate (Kerberos) service and act under the wrong identity.
         risk: none here. Fluent Bit only sends logs to Loki inside the cluster and serves its metrics on port 4040; neither uses a Negotiate login.
         action: not-affected
+        previous_action: ""
         reason: the flaw is in libcurl, which is in the image, but only in reusing Negotiate-authenticated connections; Fluent Bit uses no Negotiate login, so that code never runs (reachability check).
         justification: vulnerable_code_not_in_execute_path
         until: ""
@@ -108,6 +115,7 @@ dependencies:
         impact: an attacker could crash a Kerberos server (KDC) without logging in.
         risk: none here. Only the Kerberos client libraries are in the image; no KDC runs.
         action: not-affected
+        previous_action: ""
         reason: the flaw is in the KDC, the Kerberos server, which is not in the image; Trivy flags the four client libraries because they are built from the same krb5 source package (code presence check).
         justification: vulnerable_code_not_present
         until: ""
@@ -123,6 +131,7 @@ dependencies:
         impact: a local user managed by systemd-homed could add themselves to system groups and gain privileges.
         risk: none here. systemd-homed is not in the image, only the libsystemd0 library, and nobody logs in to the container.
         action: not-affected
+        previous_action: ""
         reason: the flaw is in systemd-homed, which is not in the image; Trivy flags libsystemd0 because it is built from the same systemd source package. The library may run, but it does not hold the flawed code (code presence check).
         justification: vulnerable_code_not_present
         until: ""

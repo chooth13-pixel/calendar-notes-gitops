@@ -2,7 +2,7 @@
 #
 # Runs a scan review of every image the real stack (prod/) names, each pinned app image and its test image at the same version included, the test image for findings with a fix only. When the pipeline kept the report of a newer version of an app image or test image whose scan failed, in security/failed-scans/, the review takes that report in place of scanning the pinned version, as image cleanup has removed the failed version: it scans them with no exceptions, and updates the decisions file, security/exceptions.yaml, for a person to decide on each high and critical finding: upgrade, fix, replace, mitigate, mark it not affected, or accept it for now. It leaves out the app images.
 #
-#   Decisions file: security/exceptions.yaml, grouped by dependency (an image), one entry per finding. A new finding is added as an undecided draft. A decided one keeps its decision, unless its packages or files changed, which makes it undecided again, keeping its reason. A finding that is gone is dropped.
+#   Decisions file: security/exceptions.yaml, grouped by image, one entry per finding. A new finding is added as an undecided draft. A decided one keeps its decision, unless its packages or files changed, which makes it undecided again, keeping its reason, and its earlier action in previous_action until it is decided again. A finding that is gone is dropped.
 #   Summary:        the entries added, reopened and dropped, and how many are kept and still undecided.
 #
 # It needs kubectl, yq, Trivy and the internet, but no cluster. It commits nothing.
@@ -23,10 +23,11 @@ readonly decisions="security/exceptions.yaml"
 readonly work_dir="$(mktemp -d)"
 
 IFS= read -r -d '' decisions_guide <<'GUIDE'
-The scan review decisions: one entry per high or critical finding, grouped by dependency. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
+The scan review decisions: one entry per high or critical finding, grouped by image. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
 
 Scan fields:
-dependency: the image, without its tag. version: its tag.
+image: the image, without its tag. version: its tag.
+chart: the Helm chart that brings the image in, with its version; empty when no chart does, as for every image here, which the kustomize files name directly, so a fix changes the image tag.
 finding: the ID of the finding, such as a CVE.
 title: what the finding is: Trivy's title, or the first sentence of its description when Trivy's title is missing or cut off.
 description: what the finding is, in full, as Trivy describes it; empty when Trivy gives none.
@@ -39,6 +40,7 @@ Decision fields:
 impact: what the finding could do here, such as a crash.
 risk: how likely and how bad that is here, such as reachable only from inside the cluster.
 action: undecided, upgrade, fix, replace, mitigate, not-affected or accept. not-affected writes a statement in vex.openvex.json, and accept an entry in .trivyignore.yaml; the others write no exception, so the scan still stops on the finding.
+previous_action: the action a decided entry had before the review made it undecided again, as its packages or files changed, filled in by the review; empty once the entry is decided again.
 reason: why the action fits. It becomes the impact_statement of the VEX statement, or the statement of the allow list entry.
 justification: for not-affected only, an OpenVEX justification, such as vulnerable_code_not_in_execute_path.
 until: for accept only, the date the allow list entry ends, after which the scan stops on the finding again.
@@ -134,7 +136,7 @@ finding_rows() {
   ' "$report"
 }
 
-# group_findings: reads finding rows, as finding_rows prints them, and prints them in the decisions file's layout: one dependency per image, one entry per finding, with sorted lists, and no decisions yet.
+# group_findings: reads finding rows, as finding_rows prints them, and prints them in the decisions file's layout: one group per image, with an empty chart, as no chart brings in any image here, one entry per finding, with sorted lists, and no decisions yet.
 # Use it as: group_findings "<file of finding rows>"
 group_findings() {
   local rows=$1
@@ -142,8 +144,9 @@ group_findings() {
     [.]
     | group_by(.image)
     | map({
-        "dependency": (.[0].image | sub(":[^:/]*$"; "")),
+        "image": (.[0].image | sub(":[^:/]*$"; "")),
         "version": (.[0].image | capture(":(?<v>[^:/]*)$").v),
+        "chart": "",
         "findings": (
           group_by(.finding)
           | map({
@@ -157,7 +160,7 @@ group_findings() {
             })
         )
       })
-    | {"dependencies": .}
+    | {"images": .}
   ' "$rows"
 }
 
@@ -169,32 +172,32 @@ current_findings() {
   group_findings "$work_dir/rows.jsonl" > "$work_dir/now.yaml"
 }
 
-# merge_decisions: prints today's findings, each with its decision from the previous decisions file, and a review_status: added (a new undecided entry), kept, or reopened (undecided again, as its packages or files changed, keeping its reason).
+# merge_decisions: prints today's findings, each with its decision from the previous decisions file, and a review_status: added (a new undecided entry), kept, or reopened (undecided again, as its packages or files changed, keeping its reason, with its earlier action in previous_action).
 # Use it as: merge_decisions "<today's findings>" "<previous decisions file>"
 merge_decisions() {
   local now=$1 previous=$2
   PREVIOUS="$previous" "$yq" '
     load(strenv(PREVIOUS)) as $old
-    | .dependencies[] |= (
-        .dependency as $dependency
+    | .images[] |= (
+        .image as $image
         | .findings[] |= (
             . as $entry
             | [
-                ($old.dependencies // [])[]
-                | select(.dependency == $dependency)
+                ($old.images // [])[]
+                | select(.image == $image)
                 | .findings[]
                 | select(.finding == $entry.finding)
               ] as $match
             | (
                 if ($match | length) == 0 then
-                  {"impact": "", "risk": "", "action": "undecided", "reason": "", "justification": "", "until": "", "reviewed": "", "review_status": "added"}
+                  {"impact": "", "risk": "", "action": "undecided", "previous_action": "", "reason": "", "justification": "", "until": "", "reviewed": "", "review_status": "added"}
                 else
-                  ($match[0] | pick(["impact", "risk", "action", "reason", "justification", "until", "reviewed"]))
+                  ($match[0] | pick(["impact", "risk", "action", "previous_action", "reason", "justification", "until", "reviewed"]))
                   + (
                       if $match[0].action != "undecided" and (($match[0].packages | sort | join(",")) != ($entry.packages | sort | join(",")) or (($match[0].files // []) | sort | join(",")) != ($entry.files | sort | join(","))) then
-                        {"action": "undecided", "review_status": "reopened"}
+                        {"action": "undecided", "previous_action": $match[0].action, "review_status": "reopened"}
                       else
-                        {"review_status": "kept"}
+                        {"previous_action": (if $match[0].action == "undecided" then ($match[0].previous_action // "") else "" end), "review_status": "kept"}
                       end
                     )
                 end
@@ -205,29 +208,29 @@ merge_decisions() {
   ' "$now"
 }
 
-# dropped_entries: prints each entry of the previous decisions file whose finding is gone today, as "dropped <dependency> <finding>".
+# dropped_entries: prints each entry of the previous decisions file whose finding is gone today, as "dropped <image> <finding>".
 # Use it as: dropped_entries "<today's findings>" "<previous decisions file>"
 dropped_entries() {
   local now=$1 previous=$2
   PREVIOUS="$previous" "$yq" '
     load(strenv(PREVIOUS)) as $old
-    | [.dependencies[] | .dependency as $dependency | .findings[] | $dependency + " " + .finding] as $today
-    | [($old.dependencies // [])[] | .dependency as $dependency | .findings[] | $dependency + " " + .finding] - $today
+    | [.images[] | .image as $image | .findings[] | $image + " " + .finding] as $today
+    | [($old.images // [])[] | .image as $image | .findings[] | $image + " " + .finding] - $today
     | .[]
     | "dropped " + .
   ' "$now"
 }
 
-# changed_entries: prints each merged entry that was added or reopened, as "<review_status> <dependency> <finding>".
+# changed_entries: prints each merged entry that was added or reopened, as "<review_status> <image> <finding>".
 # Use it as: changed_entries "<merged decisions>"
 changed_entries() {
   local merged=$1
   "$yq" '
-    .dependencies[]
-    | .dependency as $dependency
+    .images[]
+    | .image as $image
     | .findings[]
     | select(.review_status != "kept")
-    | .review_status + " " + $dependency + " " + .finding
+    | .review_status + " " + $image + " " + .finding
   ' "$merged"
 }
 
@@ -236,7 +239,7 @@ changed_entries() {
 entry_counts() {
   local merged=$1
   "$yq" '
-    [.dependencies[].findings[]]
+    [.images[].findings[]]
     | (map(select(.review_status == "kept")) | length | tostring) + " kept, "
       + (map(select(.action == "undecided")) | length | tostring) + " undecided"
   ' "$merged"
@@ -246,13 +249,13 @@ entry_counts() {
 # Use it as: write_decisions "<merged decisions>"
 write_decisions() {
   local merged=$1
-  GUIDE="$decisions_guide" "$yq" 'del(.dependencies[].findings[].review_status) | . head_comment = strenv(GUIDE)' "$merged" > "$decisions"
+  GUIDE="$decisions_guide" "$yq" 'del(.images[].findings[].review_status) | . head_comment = strenv(GUIDE)' "$merged" > "$decisions"
 }
 
 # previous_decisions: prints the decisions file, or an empty one before the first review.
 previous_decisions() {
   [ -f "$decisions" ] && cat "$decisions" && return 0
-  printf 'dependencies: []\n'
+  printf 'images: []\n'
 }
 
 # update_decisions: gives today's findings their decisions, prints the summary, and writes the decisions file.

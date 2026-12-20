@@ -54,7 +54,7 @@ make_gitops_repo() {
   printf 'resources:\n  - ../base\n' | tee "$dir/prod/kustomization.yaml" > "$dir/test/kustomization.yaml"
   mkdir "$dir/.githooks" && make_fake_start_pipeline "$dir/.githooks/start-pipeline"
   mkdir "$dir/security"
-  printf 'dependencies: []\n' > "$dir/security/exceptions.yaml"
+  printf 'images: []\n' > "$dir/security/exceptions.yaml"
   "$dir/scripts/exceptions.sh" > /dev/null
   git -C "$dir" add --all && git -C "$dir" commit --quiet --message "Start"
 }
@@ -231,7 +231,7 @@ set_decisions() {
 # decided_entries: prints a decisions file with decided entries for the third-party image: each finding accepted for one package, with a reason.
 # Use it as: decided_entries "<finding>" "<package ID>" "<reason>" [ "<finding>" "<package@version>" "<reason>" ... ]
 decided_entries() {
-  printf 'dependencies:\n  - dependency: quay.io/example/tool\n    version: "1.0"\n    findings:\n'
+  printf 'images:\n  - image: quay.io/example/tool\n    version: "1.0"\n    findings:\n'
   while [ $# -ge 3 ]; do
     printf '      - finding: %s\n        severity: HIGH\n        packages:\n          - %s\n        files:\n          - bin/tool\n        fixed_in: []\n        impact: Crash\n        risk: Local only\n        action: accept\n        reason: %s\n        justification: ""\n        until: "2027-01-17"\n        reviewed: "2026-12-18"\n' "$1" "$2" "$3"
     shift 3
@@ -242,7 +242,7 @@ decided_entries() {
 # Use it as: decision "<finding>" "<field>"
 decision() {
   local finding=$1 field=$2
-  FINDING="$finding" yq ".dependencies[].findings[] | select(.finding == strenv(FINDING)) | .$field" "$GITOPS/security/exceptions.yaml"
+  FINDING="$finding" yq ".images[].findings[] | select(.finding == strenv(FINDING)) | .$field" "$GITOPS/security/exceptions.yaml"
 }
 
 # remove_decisions: removes the throwaway repo's decisions file, as before the first review.
@@ -250,12 +250,12 @@ remove_decisions() {
   rm "$GITOPS/security/exceptions.yaml"
 }
 
-# decisions_with: prints a decisions file with one entry per dependency given, each decided with an action, for one package and, for a program's own library, its file. Each entry's reason is "Reason for <finding>.", a not-affected one's justification is vulnerable_code_not_in_execute_path, and an accepted one ends on 2027-01-17.
-# Use it as: decisions_with "<dependency>" "<finding>" "<action>" "<package ID>" "<file, or empty>" [ ... five more ... ]
+# decisions_with: prints a decisions file with one entry per image given, each decided with an action, for one package and, for a program's own library, its file. Each entry's reason is "Reason for <finding>.", a not-affected one's justification is vulnerable_code_not_in_execute_path, and an accepted one ends on 2027-01-17.
+# Use it as: decisions_with "<image>" "<finding>" "<action>" "<package ID>" "<file, or empty>" [ ... five more ... ]
 decisions_with() {
-  printf 'dependencies:\n'
+  printf 'images:\n'
   while [ $# -ge 5 ]; do
-    printf '  - dependency: %s\n    version: "1.0"\n    findings:\n      - finding: %s\n        severity: HIGH\n        packages:\n          - %s\n        files: [%s]\n        fixed_in: []\n        impact: Crash\n        risk: Local only\n        action: %s\n        reason: Reason for %s.\n        justification: vulnerable_code_not_in_execute_path\n        until: "2027-01-17"\n        reviewed: "2026-12-18"\n' "$1" "$2" "$4" "$5" "$3" "$2"
+    printf '  - image: %s\n    version: "1.0"\n    findings:\n      - finding: %s\n        severity: HIGH\n        packages:\n          - %s\n        files: [%s]\n        fixed_in: []\n        impact: Crash\n        risk: Local only\n        action: %s\n        reason: Reason for %s.\n        justification: vulnerable_code_not_in_execute_path\n        until: "2027-01-17"\n        reviewed: "2026-12-18"\n' "$1" "$2" "$4" "$5" "$3" "$2"
     shift 5
   done
 }
