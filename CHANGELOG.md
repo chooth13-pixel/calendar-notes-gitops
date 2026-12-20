@@ -2,6 +2,16 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.43 (2026-12-21)
+
+### Added
+
+- Name each image's chart in the scan decisions
+
+### Other
+
+- Pin web version 1.0.43 (chore)
+
 ## release/1.0.42 (2026-12-20)
 
 ### Added
