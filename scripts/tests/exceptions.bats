@@ -29,6 +29,23 @@ setup() {
   assert_output '{"vulnerability":{"name":"CVE-2026-1"},"products":[{"@id":"pkg:oci/traefik?repository_url=index.docker.io/library/traefik","subcomponents":[{"@id":"pkg:apk/alpine/busybox@1.38.0-r9"}]}],"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","impact_statement":"Reason for CVE-2026-1."}'
 }
 
+# GIVEN a not-affected entry for the web image's system package
+# WHEN the generator runs
+# THEN the VEX file has a statement naming the web image by its local registry name
+# AND the package
+@test "given a not-affected entry for the web image's system package, when the generator runs, then the VEX file has a statement naming the web image by its local registry name and the package" {
+  # Arrange
+  set_decisions "$(decisions_with localhost:5001/calendar-notes-web CVE-2026-124747 not-affected pkg:apk/alpine/busybox@1.38.0-r9 '')"
+
+  # Act
+  run "$GITOPS/scripts/exceptions.sh"
+
+  # Assert
+  assert_success
+  run yq -o json -I0 '.statements[].products' "$GITOPS/vex.openvex.json"
+  assert_output '[{"@id":"pkg:oci/calendar-notes-web?repository_url=localhost:5001/calendar-notes-web","subcomponents":[{"@id":"pkg:apk/alpine/busybox@1.38.0-r9"}]}]'
+}
+
 # Feature: Allow list
 
 # GIVEN an accepted entry in a program's own library

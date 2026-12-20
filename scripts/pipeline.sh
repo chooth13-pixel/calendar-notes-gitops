@@ -5,7 +5,7 @@
 #   Branch check:        one run at a time: a run that finds another going fails. yq is there. The run is on a test branch (test/<name>), everything is committed, main has not moved past it, and every commit on the branch has a typed message (scripts/commit-message.sh).
 #   Desired-state check: the script tests pass, which fail when bats is missing. The scan exceptions match the decisions file (scripts/exceptions.sh --check). Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
-#   Third-party image scan: every image the real stack names, other than the app images, is scanned for known security problems, such as the log reader beside the web app. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json, both written from security/exceptions.yaml. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
+#   Image scan:          each pinned app image and its test image, by their version, then every other image the real stack names, such as the log reader beside the web app, are scanned for known security problems. A test image stops the run only on high and critical findings with a fix. The report of each app image or test image whose scan fails is kept in security/failed-scans/, for the scan review, and the reports of the run before are cleared first. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json, both written from security/exceptions.yaml. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. Before them, the test browsers' trust store is made from the https certificate and lent to every test container. Then, in another fresh test stack, the Lighthouse image checks the web app's load-time budget (lighthouse/web.json). It needs PIPELINE_KUBECONFIG, PIPELINE_CERTIFICATE and Docker.
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
 #   Image cleanup:       first removes from this machine's Docker each test image the run fetched from the registry; a copy that was already there, such as one an app's pipeline just built, stays. Then it frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs Docker when the run fetched a test image, and curl only when it removes an image from the registry.
@@ -67,8 +67,8 @@ readonly failed_mark="$lock_dir/failed-version"
 readonly cleanup_mark="$lock_dir/cleanup-started"
 readonly removal_file="$lock_dir/image-to-remove"
 readonly pulled_file="$lock_dir/pulled-test-images"
-# images_file lists the third-party images that the image scan checks, one per line.
-readonly images_file="$lock_dir/third-party-images"
+# images_file lists the images that the image scan checks, one per line, a test image followed by " --ignore-unfixed".
+readonly images_file="$lock_dir/scanned-images"
 # trust_store is the test browsers' trust store, Chromium's ~/.pki/nssdb on Linux, holding only the https certificate. It is made once per run and mounted into every test container.
 # Reason: the browsers then trust the test stack rather than skip the warning, as service workers need, and the test images themselves never need the certificate or a tool to add it.
 readonly trust_store="$lock_dir/trust-store"
@@ -199,22 +199,38 @@ build_stack() {
   "$kubectl" kustomize "$folder" > /dev/null
 }
 
-## Third-party image scan
+## Image scan
 
-# list_images: writes every third-party image to the images file, then shows them.
-# It fails when a file does not build, or when no image is found, because the real stack always names some.
+# list_images: writes every image the scan checks to the images file, then shows them: each pinned app image and its test image, then the third-party images.
+# It fails when a file does not build, or when no third-party image is found, because the real stack always names some.
 list_images() {
-  third_party_images > "$images_file" || return 1
-  [ -s "$images_file" ] || { echo "No third-party images found in prod/."; return 1; }
-  cat "$images_file"
+  local third_party
+  third_party=$(third_party_images) || return 1
+  [ -n "$third_party" ] || { echo "No third-party images found in prod/."; return 1; }
+  { app_images || return 1; printf '%s\n' "$third_party"; } > "$images_file" || return 1
+  sed 's/ --ignore-unfixed$/ (only findings with a fix)/' "$images_file"
 }
 
-# check_findings: scans every third-party image for high and critical findings, skipping those on the allow list and those stated not affected, and fails when any image has one left.
+# clear_kept_reports: empties the folder of kept scan reports, so it only ever holds the reports of the latest run.
+clear_kept_reports() {
+  rm -rf "$kept_reports" && mkdir -p "$kept_reports"
+}
+
+# keep_report: writes the report of an app image or test image whose scan failed to the kept reports folder, with no allow list or VEX file, as the scan review scans, so the review can add its findings after image cleanup has removed the image. Any other image writes nothing.
+# Use it as: keep_report "<image>" ["<Trivy option>"]
+keep_report() {
+  local image=$1 extra=${2:-} name
+  [[ "$image" == "$registry/$app_prefix"* ]] || return 0
+  name=${image##*/}
+  image_findings "$image" --quiet --format json --output "$kept_reports/${name//:/-}.json" ${extra:+"$extra"}
+}
+
+# check_findings: scans every image for high and critical findings, a test image only for those with a fix, skipping those on the allow list and those stated not affected, and fails when any image has one left. It keeps the report of each app image or test image that fails.
 # Reason: every image is scanned before it fails, so one run shows all the findings.
 check_findings() {
-  local image result=0
-  while read -r image; do
-    image_findings "$image" --exit-code 1 --ignorefile "$allow_list" --vex "$vex_file" || result=1
+  local image extra result=0
+  while read -r image extra; do
+    image_findings "$image" --exit-code 1 --ignorefile "$allow_list" --vex "$vex_file" ${extra:+"$extra"} || { result=1; keep_report "$image" "$extra"; }
   done < "$images_file"
   return "$result"
 }
@@ -622,10 +638,11 @@ desired_state_check() {
   step "$stage_name" "Build the test stack" build_stack test
 }
 
-# Use it as: run_stage "<name>" third_party_scan
-third_party_scan() {
+# Use it as: run_stage "<name>" image_scan
+image_scan() {
   local stage_name=$1
-  step "$stage_name" "List the third-party images" list_images
+  step "$stage_name" "List the images" list_images
+  step "$stage_name" "Clear the kept scan reports" clear_kept_reports
   step "$stage_name" "Scan the images, high and critical findings" check_findings
   step "$stage_name" "Build the Lighthouse image" build_lighthouse
   step "$stage_name" "Remove older Lighthouse builds" drop_old_lighthouse
@@ -676,7 +693,7 @@ trap 'exit 130' INT
 
 run_stage "Branch check" branch_check
 run_stage "Desired-state check" desired_state_check
-run_stage "Third-party image scan" third_party_scan
+run_stage "Image scan" image_scan
 run_stage "Integration run" integration_run
 run_stage "Release set" release_set
 run_stage "Image cleanup" image_cleanup

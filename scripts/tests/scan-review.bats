@@ -160,6 +160,44 @@ setup() {
   assert_output '{"action":"undecided","reason":"Only the local machine can reach it."}'
 }
 
+# GIVEN the real stack pins web 0.1.0
+# WHEN the review runs
+# THEN it scans web 0.1.0's image by its version
+# AND web 0.1.0's test image for findings with a fix only
+@test "given the real stack pins web 0.1.0, when the review runs, then it scans web 0.1.0's image by its version and web 0.1.0's test image for findings with a fix only" {
+  # Arrange
+  stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12)"
+
+  # Act
+  run "$GITOPS/scripts/scan-review.sh"
+
+  # Assert
+  assert_success
+  run grep --extended-regexp "^trivy image .* localhost:5001/calendar-notes-web:0\.1\.0$" "$FAKE_LOG"
+  assert_success
+  run grep --extended-regexp "^trivy image .* --ignore-unfixed localhost:5001/calendar-notes-web-e2e:0\.1\.0$" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN the real stack pins web 0.1.0
+# AND the pipeline kept the report of web 0.2.1's image after its scan failed
+# WHEN the review runs
+# THEN the decisions file has web 0.2.1's finding under the web image, at version 0.2.1
+@test "given the real stack pins web 0.1.0 and the pipeline kept the report of web 0.2.1's image after its scan failed, when the review runs, then the decisions file has web 0.2.1's finding under the web image, at version 0.2.1" {
+  # Arrange
+  mkdir -p "$GITOPS/security/failed-scans"
+  printf '{"ArtifactName": "localhost:5001/calendar-notes-web:0.2.1", "Results": [{"Target": "app", "Class": "os-pkgs", "Vulnerabilities": [%s]}]}\n' "$(finding_json CVE-2026-9 busybox 1.38.0-r9 '')" > "$GITOPS/security/failed-scans/calendar-notes-web-0.2.1.json"
+  stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12)"
+
+  # Act
+  run "$GITOPS/scripts/scan-review.sh"
+
+  # Assert
+  assert_success
+  run yq -o json -I0 '.dependencies[] | select(.dependency == "localhost:5001/calendar-notes-web") | [.version, .findings[].finding]' "$GITOPS/security/exceptions.yaml"
+  assert_output '["0.2.1","CVE-2026-9"]'
+}
+
 # GIVEN an allow list
 # AND a VEX file in the repo
 # WHEN the review runs

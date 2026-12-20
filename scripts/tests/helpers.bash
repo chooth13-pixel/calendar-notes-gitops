@@ -156,6 +156,13 @@ stub_e2e_result() {
   export FAKE_E2E_RESULT="$code"
 }
 
+# stub_scan_result: sets the exit code of every image scan the mock trivy runs: 0 when the image has no findings left, 1 when it has one.
+# Use it as: stub_scan_result <code>
+stub_scan_result() {
+  local code=$1
+  export FAKE_SCAN_RESULT="$code"
+}
+
 # stub_e2e_interrupt: makes the mock docker play Ctrl-C during the end-to-end tests: it stops the pipeline run as Ctrl-C does.
 stub_e2e_interrupt() {
   export FAKE_E2E_INTERRUPT=1

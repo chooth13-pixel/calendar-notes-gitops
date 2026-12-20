@@ -16,7 +16,7 @@ flowchart TD
   flux --> health(["Health check: the web app is up"])
 ```
 
-- **Every change is tested before `main` moves:** script tests, a Kustomize build, a third-party image scan, each app's end-to-end tests and a load-time budget, in a test stack that is wiped after each run.
+- **Every change is tested before `main` moves:** script tests, a Kustomize build, a scan of every image the real stack names, the app images included, each app's end-to-end tests and a load-time budget, in a test stack that is wiped after each run.
 - **Only the tested build runs:** each app is pinned to an exact version and its registry fingerprint, and a release set records which versions passed together.
 - **Going live is one signed step:** `promote.sh` moves a signed `live` tag, the sync agent refuses one it can't trust, and a rollback is promoting an earlier release set.
 - **Runs on one machine:** the cluster, the image registry and every pipeline run locally with Docker and kind; nothing runs in the cloud.
@@ -40,7 +40,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 - [Pipeline](#pipeline)
   - [Script tests](#script-tests)
   - [Bats submodules installation](#bats-submodules-installation)
-  - [Third-party image scan](#third-party-image-scan)
+  - [Image scan](#image-scan)
   - [Scan review](#scan-review)
   - [Troubleshooting: Pipeline failure due to a scan finding](#troubleshooting-pipeline-failure-due-to-a-scan-finding)
   - [Load-time budget](#load-time-budget)
@@ -69,7 +69,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 | `scripts/tests/` | The script tests, their mock tools, and bats as git submodules | [Script tests](#script-tests), [TESTS.md](TESTS.md) |
 | `.githooks/` | The hooks that start the pipeline on a test branch and check commit messages | [Starting on a test branch](#starting-on-a-test-branch) |
 | `lighthouse/` | The Lighthouse image and the load-time budget | [Load-time budget](#load-time-budget) |
-| `vex.openvex.json`, `.trivyignore.yaml`, `security/` | Reviewed scan findings, and the scan review's decisions file | [Third-party image scan](#third-party-image-scan), [Scan review](#scan-review) |
+| `vex.openvex.json`, `.trivyignore.yaml`, `security/` | Reviewed scan findings, and the scan review's decisions file | [Image scan](#image-scan), [Scan review](#scan-review) |
 | `cliff.toml`, `CHANGELOG.md` | The changelog and how it is built | [Changelog](#changelog) |
 
 ## Checks
@@ -79,7 +79,7 @@ From the passing `pipeline.sh` run that recorded `release/1.0.41`, in the order 
 ```
 PASSED: Branch check (0s)
 PASSED: Desired-state check (48s)
-PASSED: Third-party image scan (7s)
+PASSED: Image scan (7s)
 PASSED: Integration run (31s)
 PASSED: Release set (0s)
 PASSED: Image cleanup (0s)
@@ -91,7 +91,7 @@ The Desired-state check includes the script tests, and the Integration run holds
 ## Build-time choices
 
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
-- Tools: kubectl v1.37.2 (client), Flux v2.10.1, and [yq](https://github.com/mikefarah/yq) v4.55.1, which reads the YAML that Kustomize builds. The pipeline also needs [Trivy](https://trivy.dev) for the third-party image scan.
+- Tools: kubectl v1.37.2 (client), Flux v2.10.1, and [yq](https://github.com/mikefarah/yq) v4.55.1, which reads the YAML that Kustomize builds. The pipeline also needs [Trivy](https://trivy.dev) for the image scan.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37, built by `calendar-notes-infra`. The local image registry runs as a separate container linked to it.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`, set up and linked to the cluster by `calendar-notes-infra`.
 - Addresses: the real app is `https://localhost:8080`, the test stack is `https://localhost:8081`, and the dashboards are `localhost:8082`. Both stacks are reached through the https proxy that `calendar-notes-platform` installs, with its self-signed certificate. Set by `calendar-notes-infra`, on the local machine only.
@@ -244,7 +244,7 @@ flowchart TD
   start --> check{"Branch check"}
   check -- "another run going, other branch, uncommitted file, or main moved past it" --> refused(["Refused: nothing else runs"])
   check -- "ok" --> desired["Desired-state check"]
-  desired --> scan["Third-party image scan"]
+  desired --> scan["Image scan"]
   scan --> integration["Integration run: each app's end-to-end tests, then the web load-time budget, each in a fresh test stack"]
   integration --> release["Release set: record it, move main forward, delete the test branch"]
   release --> cleanup["Image cleanup"]
@@ -260,7 +260,7 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 |---|---|---|
 | Branch check | Claims the run's lock, then checks that the run is on a test branch, that every file is committed, that `main` has not moved since the branch began, and that every commit on the branch has a typed message (see [Commit messages](#commit-messages)) | Another run going; any other branch, such as `dev`; an uncommitted or untracked file, because the stages test the files on disk but the release set is recorded on the commit; `main` having moved, because the two changes were never tested together (bring the branch up to date, which starts a fresh run); or a message without a type |
 | Desired-state check | The [script tests](#script-tests), the scan exceptions against the decisions file (see [Scan review](#scan-review)), a check that every app is pinned with its full registry fingerprint, then a Kustomize build of `prod/` and `test/` | A failing script test or missing bats submodules, exception files that don't match the decisions file, an app pinned without a fingerprint, or a stack that doesn't build |
-| Third-party image scan | Trivy on every image the real stack names other than the app images, then a build and scan of the Lighthouse image (see [Third-party image scan](#third-party-image-scan)) | A high or critical finding that isn't marked as reviewed, or an image that can't be fetched or scanned |
+| Image scan | Trivy on each pinned app image and its test image, then every other image the real stack names, then a build and scan of the Lighthouse image (see [Image scan](#image-scan)) | A high or critical finding that isn't marked as reviewed, or an image that can't be fetched or scanned |
 | Integration run | Each app's end-to-end tests from its test image, one app at a time, then the web app's [load-time budget](#load-time-budget), each in a fresh test stack through `test-stack.sh` | The first app whose tests fail, a number over its budget, or a test stack that doesn't come up |
 | Release set | Records a release set when an app or its config changed (see [Versions and release sets](#versions-and-release-sets)), commits its [changelog](#changelog) section, moves `main` forward, switches the folder to `main` and deletes the test branch | `main` can't be moved forward |
 | Image cleanup | Runs after every run that held the lock, even a failed or stopped one: frees a failed test version's images, then frees the disk space and restarts the registry (see [Image cleanup](#image-cleanup)) | A removal that fails |
@@ -289,11 +289,11 @@ git submodule add https://github.com/bats-core/bats-assert.git scripts/tests/tes
 
 Each one is then pinned to a release tag, by checking out the tag in the submodule and committing the change.
 
-### Third-party image scan
+### Image scan
 
-Each app's image and test image are scanned in the app's own pipeline, so this stage scans the other images a release set can bring into the real stack, such as the log reader. It lists them from the real stack's own files in `prod/`, so an image added there later is picked up on its own. The observability stack's images are scanned by `calendar-notes-platform`'s own pipeline. The sync agent's and the cluster's own images are installed outside the desired state; the image scanner in the cluster covers them.
+This stage scans every image a release set can bring into the real stack: each pinned app image and its test image, by their version, always read from the local image registry so Trivy names them by their registry address, as the VEX statements do, then the third-party images, such as the log reader. A finding in a test version's app image fails the run like failed end-to-end tests, so the app's run fails and its version is freed (see [Image cleanup](#image-cleanup)). Before the cleanup removes the images, the run keeps the report of each app image or test image whose scan failed in `security/failed-scans/`, which git ignores, for the scan review; each run clears the reports of the run before. It lists them from the real stack's own files in `prod/`, so an image added there later is picked up on its own. The observability stack's images are scanned by `calendar-notes-platform`'s own pipeline. The sync agent's and the cluster's own images are installed outside the desired state; the image scanner in the cluster covers them.
 
-Only high and critical findings are shown, whether or not a fix exists, and any of them stops the run, after every image has been scanned, so one run shows all of them. Lower findings are left to the image scanner in the cluster. The first scan downloads Trivy's list of known problems, so it takes longer.
+Only high and critical findings are shown, whether or not a fix exists, and any of them stops the run, after every image has been scanned, so one run shows all of them. A test image is never deployed, so only its findings with a fix stop the run. Lower findings are left to the image scanner in the cluster. The first scan downloads Trivy's list of known problems, so it takes longer.
 
 A reviewed high or critical finding with no fixed image yet can be let through in one of two ways, depending on whether its risky code runs here. Both files are written from the scan review's decisions file by `./scripts/exceptions.sh` (see [Scan review](#scan-review)), so they aren't edited by hand.
 
@@ -336,7 +336,7 @@ A scan review decides on every high and critical finding again, at least before 
 ```sh
 ./scripts/scan-review.sh
 ```
-It scans the same third-party images as the pipeline, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its title, description, packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept; a finding that is gone is dropped. Its head comment explains each field and action.
+It scans the same images as the pipeline, the test image for findings with a fix only, or takes an app image's or test image's kept report in place of its pinned version after a failed run, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its title, description, packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept; a finding that is gone is dropped. Its head comment explains each field and action.
 
 The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in its impact, risk, action and reason. Then write the exception files from the decisions file, and commit all three:
 ```sh

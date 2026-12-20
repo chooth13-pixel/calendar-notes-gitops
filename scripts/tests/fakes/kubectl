@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A mock of kubectl in the script tests. It records the call and passes.
 # Asked for the revision the sync agent last applied, it answers with the commit in FAKE_APPLIED_COMMIT, as live@sha1:<commit>. Tests set it so the promotion sees its release set applied, and leave it unset for nothing applied yet. When FAKE_SYNCED_COMMIT is set too, it answers with that commit once the sync agent has been told to apply, so a promotion sees a different set live before and after its sync.
-# Asked to build the real stack, it prints one container with a third-party image, standing in for the log reader, so the image scan has an image to scan.
+# Asked to build the real stack, it prints one container with a third-party image, standing in for the log reader, so the image scan has an image to scan, and the app image line, as for base/.
 # Asked to build base/, it prints the container image line kustomize would write from the one image entry in base/kustomization.yaml: <name>:<version>, with @<fingerprint> when the entry has a digest.
 echo "kubectl $*" >> "$FAKE_LOG"
 if [[ "$*" == *lastAppliedRevision* ]]; then
@@ -10,9 +10,9 @@ if [[ "$*" == *lastAppliedRevision* ]]; then
   echo "live@sha1:$applied"
 fi
 [[ "$*" == "kustomize prod" ]] && printf 'containers:\n  - name: log-reader\n    image: "quay.io/example/tool:1.0"\n'
-if [[ "$*" == "kustomize base" ]]; then
+if [[ "$*" == "kustomize base" || ( "$*" == "kustomize prod" && -f base/kustomization.yaml ) ]]; then
   field() { sed -nE "s/^[[:space:]-]*$1:[[:space:]]*//p" base/kustomization.yaml | head -n 1; }
   digest=$(field digest)
-  echo "        image: $(field name):$(field newTag)${digest:+@$digest}"
+  echo "  - image: $(field name):$(field newTag)${digest:+@$digest}"
 fi
 exit 0

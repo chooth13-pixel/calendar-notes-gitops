@@ -3,9 +3,33 @@
   "@id": "urn:calendar-notes-gitops:vex:third-party-images",
   "author": "calendar-notes-gitops maintainers",
   "tooling": "scripts/exceptions.sh",
-  "timestamp": "2026-12-19T00:00:00Z",
+  "timestamp": "2026-12-20T00:00:00Z",
   "version": 1,
   "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124747"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web?repository_url=localhost:5001/calendar-notes-web",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/alpine/busybox-binsh@1.38.0-r9"
+            },
+            {
+              "@id": "pkg:apk/alpine/busybox@1.38.0-r9"
+            },
+            {
+              "@id": "pkg:apk/alpine/ssl_client@1.38.0-r9"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "the fixed busybox (1.38.0-r12) isn't yet in Alpine's packages for the processor type the web image is built for, so it can't be upgraded yet; the daily package upgrade picks it up. The flaw is in busybox's wget, in resuming an FTP download. busybox is only the image's shell, and nginx never runs wget or ssl_client, so that code never runs (reachability check)."
+    },
     {
       "vulnerability": {
         "name": "CVE-2026-12064"

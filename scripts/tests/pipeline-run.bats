@@ -118,6 +118,58 @@ setup() {
   assert_output ""
 }
 
+# Feature: Image scan
+
+# GIVEN a test branch pinning web 0.2.1
+# WHEN the pipeline runs
+# THEN the image scan scans web 0.2.1's image by its version, with the allow list and the VEX file
+# AND it scans web 0.2.1's test image for findings with a fix only, with the allow list and the VEX file
+# AND both images are read from the registry
+# AND both scans come before the end-to-end tests
+@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the image scan scans web 0.2.1's image by its version, with the allow list and the VEX file, and it scans web 0.2.1's test image for findings with a fix only, with the allow list and the VEX file, and both images are read from the registry and both scans come before the end-to-end tests" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 ""
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_success
+  local scans="trivy image --scanners vuln --severity HIGH,CRITICAL --image-src remote --exit-code 1 --ignorefile .trivyignore.yaml --vex vex.openvex.json"
+  run grep --line-number --fixed-strings --line-regexp "$scans localhost:5001/calendar-notes-web:0.2.1" "$FAKE_LOG"
+  assert_success
+  local image_line=${output%%:*}
+  run grep --line-number --fixed-strings --line-regexp "$scans --ignore-unfixed localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
+  assert_success
+  local test_image_line=${output%%:*}
+  run grep --line-number "^docker run " "$FAKE_LOG"
+  assert_success
+  local tests_line=${output%%:*}
+  (( image_line < tests_line && test_image_line < tests_line ))
+}
+
+# GIVEN a test branch pinning web 0.2.1
+# WHEN the pipeline runs
+# AND the image scan finds a high finding
+# THEN the report of web 0.2.1's image is kept for the scan review
+# AND so is the report of its test image
+@test "given a test branch pinning web 0.2.1, when the pipeline runs and the image scan finds a high finding, then the report of web 0.2.1's image is kept for the scan review and so is the report of its test image" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 ""
+  stub_scan_result 1
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  run yq -p json -o yaml '.ArtifactName' "$GITOPS/security/failed-scans/calendar-notes-web-0.2.1.json"
+  assert_output "localhost:5001/calendar-notes-web:0.2.1"
+  run yq -p json -o yaml '.ArtifactName' "$GITOPS/security/failed-scans/calendar-notes-web-e2e-0.2.1.json"
+  assert_output "localhost:5001/calendar-notes-web-e2e:0.2.1"
+}
+
 # Feature: Integration run
 
 # GIVEN a test branch pinning web 0.2.1
@@ -281,6 +333,29 @@ setup() {
   set_release_set 0.2.4 0.2.0
   set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
   stub_e2e_result 125
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  assert_failure 3
+  run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web/manifests/sha256:feed" "$FAKE_LOG"
+  assert_success
+  run grep --fixed-strings --line-regexp "curl -sf -X DELETE http://localhost:5001/v2/calendar-notes-web-e2e/manifests/sha256:beef" "$FAKE_LOG"
+  assert_success
+}
+
+# GIVEN a new release web 0.2.1
+# WHEN the pipeline runs
+# AND the image scan finds a high finding
+# THEN image cleanup removes its image from the registry
+# AND image cleanup removes its test image from the registry
+# AND it ends with 3, as when the end-to-end tests fail
+@test "given a new release web 0.2.1, when the pipeline runs and the image scan finds a high finding, then image cleanup removes its image from the registry and image cleanup removes its test image from the registry and it ends with 3, as when the end-to-end tests fail" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "$(printf 'Web image: sha256:feed (for cleanup purpose)\nWeb e2e image: sha256:beef (for cleanup purpose)')"
+  stub_scan_result 1
 
   # Act
   run "$GITOPS/scripts/pipeline.sh"

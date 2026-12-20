@@ -19,6 +19,27 @@
 # until: for accept only, the date the allow list entry ends, after which the scan stops on the finding again.
 # reviewed: the date the decision was last reviewed.
 dependencies:
+  - dependency: localhost:5001/calendar-notes-web
+    version: 1.0.41
+    findings:
+      - finding: CVE-2026-124747
+        title: 'busybox: Heap buffer overflow in wget FTP resume when the resume offset exceeds the reported file size'
+        description: A flaw was found in BusyBox. When resuming a download over File Transfer Protocol (FTP), the wget utility fails to verify that the resume offset does not exceed the file size reported by the server, resulting in an integer calculation error. A malicious FTP server or an on-path network attacker can exploit this issue by returning crafted file size metadata, triggering a heap-based buffer overflow with attacker-controlled data. Successful exploitation may allow an attacker to execute arbitrary code or crash the application, resulting in a denial of service (DoS).
+        severity: HIGH
+        packages:
+          - pkg:apk/alpine/busybox-binsh@1.38.0-r9
+          - pkg:apk/alpine/busybox@1.38.0-r9
+          - pkg:apk/alpine/ssl_client@1.38.0-r9
+        files: []
+        fixed_in:
+          - 1.38.0-r12
+        impact: "a hostile FTP server could overflow memory in busybox's wget while it resumes a download."
+        risk: "none here. nginx never runs wget or ssl_client; busybox is only the image's shell."
+        action: not-affected
+        reason: "the fixed busybox (1.38.0-r12) isn't yet in Alpine's packages for the processor type the web image is built for, so it can't be upgraded yet; the daily package upgrade picks it up. The flaw is in busybox's wget, in resuming an FTP download. busybox is only the image's shell, and nginx never runs wget or ssl_client, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
   - dependency: fluent/fluent-bit
     version: 5.2.2
     findings:
