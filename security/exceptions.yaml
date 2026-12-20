@@ -22,7 +22,7 @@
 # reviewed: the date the decision was last reviewed.
 images:
   - image: localhost:5001/calendar-notes-web
-    version: 1.0.41
+    version: 1.0.42
     chart: ""
     findings:
       - finding: CVE-2026-124747
@@ -42,6 +42,786 @@ images:
         previous_action: ""
         reason: "the fixed busybox (1.38.0-r12) isn't yet in Alpine's packages for the processor type the web image is built for, so it can't be upgraded yet; the daily package upgrade picks it up. The flaw is in busybox's wget, in resuming an FTP download. busybox is only the image's shell, and nginx never runs wget or ssl_client, so that code never runs (reachability check)."
         justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+  - image: localhost:5001/calendar-notes-web-e2e
+    version: 1.0.42
+    chart: ""
+    findings:
+      - finding: CVE-2026-76642
+        title: 'util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks'
+        description: util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1
+        files: []
+        fixed_in: []
+        impact: "a failed external mount helper could still run privileged post-mount hooks."
+        risk: "none here. The tests never run mount."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in mount, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never mount anything, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-78408
+        title: 'util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority'
+        description: The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a privileged operator uses --join-cgroup against that target, an unprivileged user can migrate and terminate unrelated root processes.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1
+        files: []
+        fixed_in: []
+        impact: "nsenter could let a process move other processes into the root cgroup."
+        risk: "none here. The tests never run nsenter."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in nsenter, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never enter namespaces, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-78409
+        title: 'util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks'
+        description: The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1
+        files: []
+        fixed_in: []
+        impact: "a mount with X-mount.subdir could escape its tree through symlinks."
+        risk: "none here. The tests never run mount."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in mount, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never mount anything, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-78410
+        title: 'util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection'
+        description: A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode on that redirected inode.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1
+          - pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1
+        files: []
+        fixed_in: []
+        impact: "a restricted bind mount could be redirected to change another file's owner, group or mode."
+        risk: "none here. The tests never run mount."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in mount, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never mount anything, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-91094
+        title: 'dpkg: dpkg: Arbitrary file modification or deletion via symlink traversal in quilt packages'
+        description: A directory traversal bug was discovered when unpacking 3.0 (quilt) source packages, where the packaging tarball could contain the quilt database directory (.pc) with attacker controlled symlinks, where that in combination with patches that would fail to apply, could be used to make the code used to restore the backup files to either modify or remove the files pointed to by the attacker controlled symlinks.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/dpkg@1.22.22
+        files: []
+        fixed_in: []
+        impact: "a crafted quilt source package could change or delete files outside its folder."
+        risk: "none here. dpkg runs only while the image is built, and never at test time."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed dpkg is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in unpacking quilt source packages, which never happens: dpkg only installs Debian's signed binary packages while the image is built, and never runs while the tests run (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-54369
+        title: 'acl: Symlink traversal privilege escalation via libacl functions'
+        description: acl before version 2.4.0 contains a symlink traversal vulnerability in the libacl pathname-based functions acl_get_file(), acl_set_file(), acl_extended_file(), and acl_delete_def_file() that allows local attackers to escalate privileges by replacing any pathname component with a symbolic link. Attackers who control any component of a pathname processed by a privileged caller can redirect ACL read or write operations to arbitrary files or directories, enabling unauthorized manipulation of access control lists and local privilege escalation.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libacl1@2.3.2-2%2Bb1
+        files: []
+        fixed_in: []
+        impact: "a local user could use symlinks to make a privileged program change permissions on files they don't own."
+        risk: "none here. The container has no other users, and the tests never set ACLs."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed acl is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw needs a less privileged local user racing a privileged program that sets ACLs. The container runs as its only user, and Node, Playwright and the headless browser never set ACLs, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-34980
+        title: 'cups: OpenPrinting CUPS: Shared PostScript queue lets anonymous Print-Job requests reach `lp` code execution over the network'
+        description: 'OpenPrinting CUPS is an open source printing system for Linux and other Unix-like operating systems. In versions 2.4.16 and prior, in a network-exposed cupsd with a shared target queue, an unauthorized client can send a Print-Job to that shared PostScript queue without authentication. The server accepts a page-border value supplied as textWithoutLanguage, preserves an embedded newline through option escaping and reparse, and then reparses the resulting second-line PPD: text as a trusted scheduler control record. A follow-up raw print job can therefore make the server execute an attacker-chosen existing binary such as /usr/bin/vim as lp. At time of publication, there are no publicly available patches.'
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libcups2t64@2.4.10-3%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "anonymous print jobs sent to a shared PostScript queue could run code as the lp user."
+        risk: "none here. libcups2t64 isn't in the image, as e2e.Dockerfile removes it."
+        action: fix
+        previous_action: ""
+        reason: "no fixed cups is in Debian 13 yet. Playwright's --with-deps installs libcups2t64 because full Chrome prints through it, but the headless shell the tests run neither links nor loads it, and no other package needs it, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-34990
+        title: 'cups: OpenPrinting CUPS: Privilege escalation via arbitrary file overwrite due to coerced authentication'
+        description: 'OpenPrinting CUPS is an open source printing system for Linux and other Unix-like operating systems. In versions 2.4.16 and prior, a local unprivileged user can coerce cupsd into authenticating to an attacker-controlled localhost IPP service with a reusable Authorization: Local ... token. That token is enough to drive /admin/ requests on localhost, and the attacker can combine CUPS-Create-Local-Printer with printer-is-shared=true to persist a file:///... queue even though the normal FileDevice policy rejects such URIs. Printing to that queue gives an arbitrary root file overwrite; the PoC below uses that primitive to drop a sudoers fragment and demonstrate root command execution. At time of publication, there are no publicly available patches.'
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libcups2t64@2.4.10-3%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "coerced authentication could let an attacker overwrite files through the print server and gain privileges."
+        risk: "none here. libcups2t64 isn't in the image, as e2e.Dockerfile removes it."
+        action: fix
+        previous_action: ""
+        reason: "no fixed cups is in Debian 13 yet. Playwright's --with-deps installs libcups2t64 because full Chrome prints through it, but the headless shell the tests run neither links nor loads it, and no other package needs it, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-55453
+        title: 'cups: cups: Arbitrary code execution via newline injection in printer status messages'
+        description: 'OpenPrinting CUPS is an open source printing system for Linux and other Unix-like operating systems. Prior to 2.4.20, the backend/ipp.c quote_string() function preserves carriage-return and line-feed characters in a remote printer-controlled marker-message before report_attr() writes the value to the scheduler status stream. The scheduler can parse an injected newline as a separate PPD: control line and persist an attacker-selected PPD keyword. The reporter demonstrated that a later print job on a Foomatic-backed queue could consume an injected FoomaticRIPCommandLine value and execute in the filter context as lp. This issue is fixed in version 2.4.20.'
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libcups2t64@2.4.10-3%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a crafted printer status message could inject commands and run code."
+        risk: "none here. libcups2t64 isn't in the image, as e2e.Dockerfile removes it."
+        action: fix
+        previous_action: ""
+        reason: "no fixed cups is in Debian 13 yet. Playwright's --with-deps installs libcups2t64 because full Chrome prints through it, but the headless shell the tests run neither links nor loads it, and no other package needs it, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-113351
+        title: 'expat: expat: Denial of Service via improper memory tracking in XML_ParserReset'
+        description: libexpat 2.7.2 through 2.9.0 contains a denial of service vulnerability because XML_ParserReset zeroes the direct byte count but never offsets tracked heap allocations. Attackers can submit a large XML document so later documents on the same reset parser fail with XML_ERROR_NO_MEMORY until it is recreated.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libexpat1@2.9.0-1~deb13u1
+        files: []
+        fixed_in: []
+        impact: "a reset XML parser could mistrack its memory and crash the program."
+        risk: "low. At worst a crashed test run, and only the image's own files reach expat."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-115506
+        title: 'expat: expat: Denial of Service via delayed entity amplification detection'
+        description: libexpat through 2.9.0 contains a denial of service vulnerability because billion laughs protection in accountingDiffTolerated() in xmlparse.c detects entity amplification too late. Attackers can supply a moderately sized XML document with a large DTD and nested entity expansions to consume tens of seconds of CPU per parse.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libexpat1@2.9.0-1~deb13u1
+        files: []
+        fixed_in: []
+        impact: "a crafted XML document could use up memory or processor time through delayed entity amplification."
+        risk: "low. At worst a stalled test run, and only the image's own files reach expat."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-117610
+        title: 'expat: expat: Denial of Service via NULL pointer dereference in external entity parsing'
+        description: libexpat through 2.9.0 contains a NULL pointer dereference vulnerability in externalEntityInitProcessor2() in lib/xmlparse.c that mishandles the XML_TOK_NONE token from empty input. Attackers who control stream chunking can force an empty non-final first parse on an external entity subparser, causing a later parse to crash the application.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libexpat1@2.9.0-1~deb13u1
+        files: []
+        fixed_in: []
+        impact: "a crafted external entity could crash the XML parser."
+        risk: "low. At worst a crashed test run, and only the image's own files reach expat."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-118370
+        title: 'expat: expat: Denial of Service via integer overflow during XML attribute parsing'
+        description: libexpat through 2.9.0 contains a signed integer overflow vulnerability in storeAtts() in lib/xmlparse.c that allows attackers to trigger out-of-bounds writes via oversized attribute counts. Attackers can supply a multi-gigabyte document with a start tag carrying over 2^30 attributes to overflow attIndex and nPrefixes, crashing applications or corrupting heap memory.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libexpat1@2.9.0-1~deb13u1
+        files: []
+        fixed_in: []
+        impact: "a crafted XML attribute could overflow an integer and crash the parser."
+        risk: "low. At worst a crashed test run, and only the image's own files reach expat."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-137992
+        title: 'expat: expat: Denial of Service via duplicate XML attribute declarations'
+        description: 'libexpat through 2.11.0 contains a denial of service vulnerability in defineAttribute() of lib/xmlparse.c that fails to detect duplicate non-ID #IMPLIED or #REQUIRED attribute declarations. Attackers can supply a crafted XML document with repeated ATTLIST declarations in an internal DTD subset to cause quadratic CPU consumption in storeAtts() during parsing.'
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libexpat1@2.9.0-1~deb13u1
+        files: []
+        fixed_in: []
+        impact: "duplicate attribute declarations in a crafted XML document could crash or stall the parser."
+        risk: "low. At worst a crashed test run, and only the image's own files reach expat."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-109908
+        title: 'libfontenc: libfontenc File Parsing Validation Failure'
+        description: A heap buffer overflow in reading encoding files in X.Org libfontenc before 1.11.0 could be used by local attackers able to inject enc files to the X server could crash or escalate privileges.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libfontenc1@1.1.8-1%2Bb2
+        files: []
+        fixed_in: []
+        impact: "a crafted font file could break font parsing in the X server's font loading."
+        risk: "none here. Only the X server's fonts use libfontenc1, and Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed libfontenc is in Debian 13 yet. Playwright's --with-deps installs Xvfb and the X fonts, which pull in libfontenc1, for headed runs only; the tests run headless, so e2e.Dockerfile removes them after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-137717
+        title: 'krb5: krb5: Denial of Service via KDC stack exhaustion'
+        description: In MIT krb5 (aka Kerberos 5) 1.10 through 1.22.x before 1.22.4, an unauthenticated attacker can crash the KDC by exhausting its stack, by using many padata elements in an AS-REQ.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a crafted request could exhaust the Kerberos key server's stack and crash it."
+        risk: "none here. The krb5 libraries aren't in the image, as they leave with libcups2t64, which e2e.Dockerfile removes."
+        action: fix
+        previous_action: ""
+        reason: "no fixed krb5 is in Debian 13 yet. The krb5 libraries are in the image only because libcups2t64 needs them; e2e.Dockerfile removes libcups2t64 after the Playwright install, and the libraries go with it, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-119373
+        title: 'sqlite: sqlite: Denial of service via heap-based buffer overflow in FTS5'
+        description: SQLite before 3.54.0 built with FTS5 contains a heap buffer overflow in fts5MergeRowidLists() that undersizes the output buffer when merging detail=none prefix doclists. Attackers who can populate a detail=none FTS5 table with negative rowids and run a prefix MATCH query can write past the allocation, corrupting heap memory and crashing the process.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a crafted full-text search could overflow memory and crash SQLite."
+        risk: "none here. The only SQLite user, the browser's certificate store, uses no full-text search."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-119374
+        title: 'sqlite: sqlite: Arbitrary code execution via corrupted FTS5 index'
+        description: SQLite before 3.54.0 built with FTS5 contains a heap buffer overflow in fts5DoSecureDelete() that allows attackers to write past the leaf page buffer via crafted footer key offsets. Attackers can supply a database file with a corrupted FTS5 index that, when deleted from with secure-delete enabled, corrupts heap memory and crashes the application.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a corrupted full-text index could run code."
+        risk: "none here. The only SQLite user, the browser's certificate store, uses no full-text search."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-119379
+        title: 'sqlite: sqlite: Arbitrary code execution via crafted session changesets'
+        description: SQLite before 3.54.0 built with the session extension contains a heap buffer overflow vulnerability in sqlite3changeset_apply() that allows attackers to corrupt heap memory by supplying crafted changesets. Attackers can repeat a table name in a second changeset block with a larger column count, causing sessionUpdateFind() to memset past the undersized aUpdateMask allocation.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a crafted session changeset could run code."
+        risk: "none here. The only SQLite user, the browser's certificate store, applies no changesets."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's session extension, in applying changesets. The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never applies changesets, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-119586
+        title: 'sqlite: sqlite: Arbitrary command execution via .recover command'
+        description: SQLite command-line shell through 3.54.1 contains a command injection vulnerability in the .recover command that emits attacker-planted dot-commands stored in sqlite_schema.sql values verbatim. Attackers can craft a database whose schema holds a valid CREATE statement followed by a .shell or .system line, executing OS commands when victims pipe .recover output into sqlite3.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "running the sqlite3 shell's .recover command on a crafted database could run commands."
+        risk: "none here. The sqlite3 shell isn't in the image."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in the sqlite3 command-line shell's .recover command; the shell isn't in the image, only the library libsqlite3-0 (code presence check)."
+        justification: "vulnerable_code_not_present"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-154739
+        title: 'sqlite: SQLite: Arbitrary code execution via heap buffer overflow in FTS5 NEAR queries'
+        description: SQLite through 3.55.0 built with FTS5 contains a heap buffer overflow vulnerability that allows attackers able to execute SQL to corrupt heap memory via FTS5 tables with pgsz=65536. Attackers can issue a NEAR query whose truncated position list is rewritten past the buffer end in fts5ExprNearIsMatch(), potentially achieving code execution in the host process.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a crafted full-text NEAR query could overflow memory and run code."
+        risk: "none here. The only SQLite user, the browser's certificate store, uses no full-text search."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-154740
+        title: 'sqlite: sqlite: Arbitrary code execution via heap buffer overflow in FTS5'
+        description: SQLite through 3.55.0 built with FTS5 contains a heap buffer overflow vulnerability in fts5MergePrefixLists() that allows attackers to write past buffer bounds by supplying crafted FTS5 indexes. Attackers can provide a malicious database file or execute SQL building a malformed index, then trigger a prefix MATCH query to achieve code execution in the host process.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a crafted full-text search could overflow memory and run code."
+        risk: "none here. The only SQLite user, the browser's certificate store, uses no full-text search."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-16742
+        title: 'systemd: systemd-homed: Local privilege escalation via missing home-record signature verification'
+        description: systemd-homed contains a local privilege escalation bug via arbitrary system group addition to a local, logged in, homed-managed user
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libsystemd0@257.13-1~deb13u1
+          - pkg:deb/debian/libudev1@257.13-1~deb13u1
+        files: []
+        fixed_in: []
+        impact: "a local user managed by systemd-homed could add themselves to system groups and gain privileges."
+        risk: "none here. systemd-homed is not in the image, only the libsystemd0 and libudev1 libraries, and nobody logs in to the container."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed systemd is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in systemd-homed, which is not in the image; Trivy flags libsystemd0 and libudev1 because they are built from the same systemd source package. The libraries may run, but they do not hold the flawed code (code presence check)."
+        justification: "vulnerable_code_not_present"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2025-69720
+        title: 'ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution.'
+        description: The infocmp command-line tool in ncurses before 6.5-20251213 has a stack-based buffer overflow in analyze_string in progs/infocmp.c.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libtinfo6@6.5%2B20250216-2
+          - pkg:deb/debian/ncurses-base@6.5%2B20250216-2
+          - pkg:deb/debian/ncurses-bin@6.5%2B20250216-2
+        files: []
+        fixed_in: []
+        impact: "a crafted terminal description could overflow a buffer and run code."
+        risk: "none here. Only the image's own terminal descriptions are read, and no terminal program runs during the tests."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed ncurses is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. ncurses reads only the terminal descriptions that come with the image, and the tests run no terminal program, so nobody outside can feed it a crafted one (input check)."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-88806
+        title: 'libX11: libX11: Heap-based buffer overflow via malicious X server'
+        description: A malicious X server could exploit a buffer overflow in libX11 before 1.8.14 during handling of XkbGetMap overflowing the key_sym_map.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libx11-6@1.8.12-1
+          - pkg:deb/debian/libx11-data@1.8.12-1
+          - pkg:deb/debian/libx11-xcb1@1.8.12-1
+        files: []
+        fixed_in: []
+        impact: "a malicious X server could overflow memory in a program connected to it."
+        risk: "none here. The headless browser never connects to an X server, and the image has none."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libx11 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libX11, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-109089
+        title: 'libXi: libXi: Arbitrary code execution via DEVICE_RESOLUTION heap-based buffer overflow'
+        description: A buffer overflow when handling DEVICE_RESOLUTION in libXi before 1.8.4 could overflow a heap, triggered by a malicious X server.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxi6@1.8.2-1
+        files: []
+        fixed_in: []
+        impact: "a malicious X server's DEVICE_RESOLUTION reply could overflow memory and run code."
+        risk: "none here. The headless browser never connects to an X server, and the image has none."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxi is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libXi, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-109090
+        title: 'libXi: libXi: Arbitrary code execution via oversized DEVICE_ENABLE reply'
+        description: A malicious X server could cause a heap overflow by injecting a large DEVICE_ENABLE reply when processed by libXi before 1.8.4.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxi6@1.8.2-1
+        files: []
+        fixed_in: []
+        impact: "a malicious X server's oversized DEVICE_ENABLE reply could run code."
+        risk: "none here. The headless browser never connects to an X server, and the image has none."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxi is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libXi, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-6653
+        title: 'libxml2: mingw-libxml2: libxml2: Denial of Service via crafted XML input due to use-after-free'
+        description: Use After Free in libxml2's xmlParseInternalSubset from GNOME libxml2 version 2.9.11 to 2.11.0 allows a remote attacker to cause a denial-of-service via maliciously crafted XML input with improper entity resolution handling.
+        severity: CRITICAL
+        packages:
+          - pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3
+        files: []
+        fixed_in: []
+        impact: "crafted XML could trigger a use-after-free and crash the parser."
+        risk: "none here. The browser doesn't load the system libxml2, and its only user, Mesa's LLVM library, parses no XML here."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-74860
+        title: 'libxml2: double-free/UAF in libxml2 Python bindings'
+        description: A flaw was found in libxml2 with Python bindings enabled. A remote attacker could exploit this vulnerability by providing a specially crafted XML document containing a Document Type Definition (DTD) with enumerated attribute values. This triggers a double-free error in the SAX attributeDecl callback handler, where a string is freed twice. This flaw can lead to a denial of service (DoS) due to a reproducible crash in Python applications using the libxml2 SAX bindings.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3
+        files: []
+        fixed_in: []
+        impact: "a double free in libxml2's Python bindings could crash a Python program or run code."
+        risk: "none here. The Python bindings and Python aren't in the image."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in libxml2's Python bindings, which aren't in the image, and neither is Python; only the C library is there (code presence check)."
+        justification: "vulnerable_code_not_present"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-86138
+        title: 'libxml2: libxml2: Arbitrary code execution via heap-based buffer overflow'
+        description: In libxml2 before 2.15.4, xmlDictAddQString in dict.c has an integer overflow and resultant heap-based buffer overflow.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3
+        files: []
+        fixed_in: []
+        impact: "crafted XML could overflow heap memory and run code."
+        risk: "none here. The browser doesn't load the system libxml2, and its only user, Mesa's LLVM library, parses no XML here."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-86140
+        title: 'libxml2: libxml2: Arbitrary code execution via stack-based buffer overflow in xmlSnprintfElements'
+        description: In libxml2 before 2.15.4, xmlSnprintfElements in valid.c has a strcat stack-based buffer overflow.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3
+        files: []
+        fixed_in: []
+        impact: "crafted XML could overflow the stack in xmlSnprintfElements and run code."
+        risk: "none here. The browser doesn't load the system libxml2, and its only user, Mesa's LLVM library, parses no XML here."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-86142
+        title: 'libxml2: libxml2: Heap-based buffer overflow in xmlXPtrEval due to xpointer length saturation'
+        description: In libxml2 before 2.15.4, there is a heap-based buffer overflow in xmlXPtrEvalXPtrPart because of xmlXPtrEval xpointer length saturation.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3
+        files: []
+        fixed_in: []
+        impact: "a crafted XPointer expression could overflow heap memory."
+        risk: "none here. The browser doesn't load the system libxml2, and its only user, Mesa's LLVM library, parses no XML here."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-86143
+        title: 'libxml2: libxml2: Data integrity issues due to integer overflow in write callbacks'
+        description: In xmlIO in libxml2 before 2.15.4, an inconsistency in xmlOutputWriteCallback and xmlBufUse causes negative lengths to reach write callbacks, aka a lack of a check for integer overflow before calling writecallback. This has security relevance for many types of uses of that length value within a callback.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3
+        files: []
+        fixed_in: []
+        impact: "a large write could overflow an integer in libxml2's write callbacks and corrupt the output."
+        risk: "none here. The browser doesn't load the system libxml2, and its only user, Mesa's LLVM library, writes no XML here."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-86144
+        title: 'libxml2: libxml2: Information disclosure, SSRF, or denial of service due to improper parseFlags propagation.'
+        description: In xinclude in libxml2 before 2.15.4, xmlXIncludeProcess and xmlXIncludeProcessTree do not propagate parseFlags. This has security relevance for, for example, the XML_PARSE_NONET flag, if (without it) a custom resource loader accesses the internet and triggers XML external entity injection, SSRF, or a denial of service (e.g., for an attacker-controlled internet resource that is intentionally slow).
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3
+        files: []
+        fixed_in: []
+        impact: "parse flags that aren't passed on could let crafted XML read files, reach other servers or crash the parser."
+        risk: "none here. The browser doesn't load the system libxml2, and its only user, Mesa's LLVM library, parses no XML here."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-88807
+        title: 'libXrender: libXrender: Code injection via heap overflow in RenderQueryPictFormats'
+        description: A heap overflow in libXrender before 0.9.13 in RenderQueryPictFormats could be used by malicious X servers to inject code into attached X clients.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libxrender1@0.9.12-1
+        files: []
+        fixed_in: []
+        impact: "a malicious X server's RenderQueryPictFormats reply could overflow memory and run code."
+        risk: "none here. The headless browser never connects to an X server, and the image has none."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed libxrender is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libXrender, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-9538
+        title: 'perl-Archive-Tar: perl-Archive-Tar: Denial of Service via crafted tar header with large entry size'
+        description: |-
+          Archive::Tar versions before 3.10 for Perl allow memory exhaustion via attacker controlled entry size field in tar header.
+
+          _read_tar() reads each entry's payload with $handle->read($$data, $block), where $block is derived from the entry's 12-byte size field in the tar header with no upper bound on that value.
+
+          A crafted header declaring a multi-gigabyte size causes Perl to allocate a scalar of that size.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/perl-base@5.40.1-6%2Bdeb13u1
+        files: []
+        fixed_in: []
+        impact: "a crafted tar header could make Archive::Tar use up memory."
+        risk: "none here. No Perl program runs while the tests run."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed perl is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. perl-base is there only for Debian's package tools while the image is built; Archive::Tar is never used, and no Perl runs while the tests run, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2023-5574
+        title: 'xorg-x11-server: Use-after-free bug in DamageDestroy'
+        description: A use-after-free flaw was found in xorg-x11-server-Xvfb. This issue occurs in Xvfb with a very specific and legacy configuration (a multi-screen setup with multiple protocol screens, also known as Zaphod mode). If the pointer is warped from a screen 1 to a screen 0, a use-after-free issue may be triggered during shutdown or reset of the Xvfb server, allowing for possible escalation of privileges or denial of service.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "a use-after-free in the X server's Damage extension could crash it or run code."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-109092
+        title: 'xorg: X.Org Server XvShmPutImage Shared-Memory Bounds Overflow'
+        description: Incorrectly handled negative sizes when processing ProcXvShmPutImage requests in the X.Org xwayland before 24.1.15 and X Server before 21.1.26 could be used by local authenticated X clients to crash the X server or execute code.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "a crafted XvShmPutImage request could overflow shared memory bounds in the X server."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-109094
+        title: 'xorg: X.Org Server XRes QueryResourceBytes Swap Path Size Overflow'
+        description: A integer overflow that can lead to a buffer overrread in the XRes QueryResourceBytes Swap Path in the X.Org xwayland before 24.1.15 and X Server before 21.1.26 on 32bit systems could be used by authenticated clients to crash the X server.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "a crafted XRes request could overflow a size in the X server."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-109095
+        title: 'xorg: glamor: prevent overflow in Xv image size'
+        description: A integer overflow in glamor Xv Image Size handling in X.Org xwayland before 24.1.15 and X server before 21.1.26 could be used by authenticated clients to crash the X server or leak out data.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "a crafted Xv image size could overflow in the X server's glamor code."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-109096
+        title: 'xorg: X.Org Server XvPutImage Negative Image Size Length Bypass'
+        description: Incorrect handling of negative returns from ddQueryImageAttributes()  when processing XvPutImage requests in X.Org xwayland before 24.1.15 and X Server before 21.1.26 could be used by authenticated X clients to crash the X server.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "a negative image size in an XvPutImage request could bypass a length check in the X server."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-88812
+        title: 'xorg-x11-server: xwayland: xorg-x11-server: Arbitrary code execution via double-free in XKB geometry handling'
+        description: A double free in XKB SetGeometryin X.Org X Server before 21.1.25 and X Wayland before 24.1.14 could be used by attached clients to cause a crash or potentially code in the x server context.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "a double free in the X server's keyboard geometry handling could run code."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-93516
+        title: 'xorg-x11-server: xorg-x11-server: Arbitrary code execution via use-after-free in passive grab handling'
+        description: A use-after-free caused by lack of lifecycle management when adding / removing XInput master devices in X.org X Server before 21.1.25 and XWayland before 24.1.14 could be used by authenticated X Clients to crash the X server or potentially execute code in X server context.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "a use-after-free in the X server's passive grab handling could run code."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-93521
+        title: 'xorg-x11-server: xorg-x11-server: Privilege escalation via crafted RandR provider property requests'
+        description: |-
+          A buffer overflow in RandR
+          ChangeProviderProperty requests in X.Org X Server before 2.1.25 and XWayland before 24.4.14 could be used by authenticated X clients to crash or execute code within the X server context.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "crafted RandR provider property requests could raise a client's privileges in the X server."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
+        until: ""
+        reviewed: "2026-12-20"
+      - finding: CVE-2026-93523
+        title: 'xorg-x11-server: xorg-x11-server: Out-of-bounds write via unvalidated modifier in ProcXIPassiveUngrabDevice'
+        description: A heap buffer overflow caused by a XIPassiveUngrabDevice request with an out-of-range modifier value in X.Org X Server before 21.1.15 and XWayland before 24.1.14 could be used by authenticated X clients to crash or potentially execute code in X server context.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
+          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
+        files: []
+        fixed_in: []
+        impact: "an unchecked modifier in a passive ungrab request could write out of bounds in the X server."
+        risk: "none here. Xvfb never starts, as the tests run headless."
+        action: fix
+        previous_action: ""
+        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        justification: ""
         until: ""
         reviewed: "2026-12-20"
   - image: fluent/fluent-bit

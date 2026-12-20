@@ -123,10 +123,10 @@ setup() {
 # GIVEN a test branch pinning web 0.2.1
 # WHEN the pipeline runs
 # THEN the image scan scans web 0.2.1's image by its version, with the allow list and the VEX file
-# AND it scans web 0.2.1's test image for findings with a fix only, with the allow list and the VEX file
+# AND it scans web 0.2.1's test image for all its high and critical findings, with the allow list and the VEX file
 # AND both images are read from the registry
 # AND both scans come before the end-to-end tests
-@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the image scan scans web 0.2.1's image by its version, with the allow list and the VEX file, and it scans web 0.2.1's test image for findings with a fix only, with the allow list and the VEX file, and both images are read from the registry and both scans come before the end-to-end tests" {
+@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the image scan scans web 0.2.1's image by its version, with the allow list and the VEX file, and it scans web 0.2.1's test image for all its high and critical findings, with the allow list and the VEX file, and both images are read from the registry and both scans come before the end-to-end tests" {
   # Arrange
   set_release_set 0.2.4 0.2.0
   set_test_branch 0.2.1 ""
@@ -140,7 +140,7 @@ setup() {
   run grep --line-number --fixed-strings --line-regexp "$scans localhost:5001/calendar-notes-web:0.2.1" "$FAKE_LOG"
   assert_success
   local image_line=${output%%:*}
-  run grep --line-number --fixed-strings --line-regexp "$scans --ignore-unfixed localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
+  run grep --line-number --fixed-strings --line-regexp "$scans localhost:5001/calendar-notes-web-e2e:0.2.1" "$FAKE_LOG"
   assert_success
   local test_image_line=${output%%:*}
   run grep --line-number "^docker run " "$FAKE_LOG"

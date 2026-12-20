@@ -32,6 +32,675 @@
     },
     {
       "vulnerability": {
+        "name": "CVE-2026-76642"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in mount, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never mount anything, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78408"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in nsenter, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never enter namespaces, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78409"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in mount, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never mount anything, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-78410"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/bsdutils@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libblkid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/liblastlog2-2@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libmount1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libsmartcols1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libuuid1@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/login@4.16.0-2%2Breally2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/mount@2.41.5-0%2Bdeb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/util-linux@2.41.5-0%2Bdeb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed util-linux is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in mount, which the base image carries, but the end-to-end tests run only Node, Playwright and the headless browser, which never mount anything, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-91094"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/dpkg@1.22.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed dpkg is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in unpacking quilt source packages, which never happens: dpkg only installs Debian's signed binary packages while the image is built, and never runs while the tests run (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-54369"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libacl1@2.3.2-2%2Bb1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed acl is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw needs a less privileged local user racing a privileged program that sets ACLs. The container runs as its only user, and Node, Playwright and the headless browser never set ACLs, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-113351"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libexpat1@2.9.0-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115506"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libexpat1@2.9.0-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-117610"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libexpat1@2.9.0-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-118370"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libexpat1@2.9.0-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137992"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libexpat1@2.9.0-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "no fixed expat is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads expat, but only fontconfig uses it, to read the image's own font configuration; web pages' XML is parsed by the browser's built-in parser, so nobody outside can feed expat crafted XML (input check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119373"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119374"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119379"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's session extension, in applying changesets. The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never applies changesets, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119586"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in the sqlite3 command-line shell's .recover command; the shell isn't in the image, only the library libsqlite3-0 (code presence check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154739"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154740"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0@3.46.1-7%2Bdeb13u2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed sqlite3 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in SQLite's full-text search (FTS5). The only user of the system SQLite is the browser's certificate store (NSS), which reads the trust store the pipeline makes and never uses full-text search, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-16742"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsystemd0@257.13-1~deb13u1"
+            },
+            {
+              "@id": "pkg:deb/debian/libudev1@257.13-1~deb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "no fixed systemd is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in systemd-homed, which is not in the image; Trivy flags libsystemd0 and libudev1 because they are built from the same systemd source package. The libraries may run, but they do not hold the flawed code (code presence check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-69720"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libtinfo6@6.5%2B20250216-2"
+            },
+            {
+              "@id": "pkg:deb/debian/ncurses-base@6.5%2B20250216-2"
+            },
+            {
+              "@id": "pkg:deb/debian/ncurses-bin@6.5%2B20250216-2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "no fixed ncurses is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. ncurses reads only the terminal descriptions that come with the image, and the tests run no terminal program, so nobody outside can feed it a crafted one (input check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88806"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libx11-6@1.8.12-1"
+            },
+            {
+              "@id": "pkg:deb/debian/libx11-data@1.8.12-1"
+            },
+            {
+              "@id": "pkg:deb/debian/libx11-xcb1@1.8.12-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libx11 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libX11, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-109089"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxi6@1.8.2-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxi is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libXi, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-109090"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxi6@1.8.2-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxi is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libXi, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-6653"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-74860"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The flaw is in libxml2's Python bindings, which aren't in the image, and neither is Python; only the C library is there (code presence check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86138"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86140"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86142"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86143"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-86144"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxml2@2.12.7%2Bdfsg%2Breally2.9.14-2.1%2Bdeb13u3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxml2 is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The system libxml2 is pulled in only by libllvm19, which Mesa uses to compile graphics shaders; LLVM uses libxml2 only to merge Windows manifests, which never happens here. The browser doesn't load the system libxml2 and parses XML with its own built-in copy, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-88807"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libxrender1@0.9.12-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed libxrender is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads libXrender, but the flaw needs replies from a hostile X server. The headless browser never opens an X display, and e2e.Dockerfile removes Xvfb, so the image has no X server and that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-9538"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/calendar-notes-web-e2e?repository_url=localhost:5001/calendar-notes-web-e2e",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/perl-base@5.40.1-6%2Bdeb13u1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "no fixed perl is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. perl-base is there only for Debian's package tools while the image is built; Archive::Tar is never used, and no Perl runs while the tests run, so that code never runs (reachability check)."
+    },
+    {
+      "vulnerability": {
         "name": "CVE-2026-12064"
       },
       "products": [

@@ -163,8 +163,8 @@ setup() {
 # GIVEN the real stack pins web 0.1.0
 # WHEN the review runs
 # THEN it scans web 0.1.0's image by its version
-# AND web 0.1.0's test image for findings with a fix only
-@test "given the real stack pins web 0.1.0, when the review runs, then it scans web 0.1.0's image by its version and web 0.1.0's test image for findings with a fix only" {
+# AND web 0.1.0's test image for all its high and critical findings
+@test "given the real stack pins web 0.1.0, when the review runs, then it scans web 0.1.0's image by its version and web 0.1.0's test image for all its high and critical findings" {
   # Arrange
   stub_scan_findings "$(finding_json CVE-2026-1 stdlib v1.26.6 1.26.12)"
 
@@ -175,7 +175,7 @@ setup() {
   assert_success
   run grep --extended-regexp "^trivy image .* localhost:5001/calendar-notes-web:0\.1\.0$" "$FAKE_LOG"
   assert_success
-  run grep --extended-regexp "^trivy image .* --ignore-unfixed localhost:5001/calendar-notes-web-e2e:0\.1\.0$" "$FAKE_LOG"
+  run grep --extended-regexp "^trivy image --scanners vuln --severity HIGH,CRITICAL --image-src remote --quiet --format json --output [^ ]+ localhost:5001/calendar-notes-web-e2e:0\.1\.0$" "$FAKE_LOG"
   assert_success
 }
 
