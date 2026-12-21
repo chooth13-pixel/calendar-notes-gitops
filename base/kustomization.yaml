@@ -8,6 +8,6 @@ resources:
   # Reason: each entry pins a version and its fingerprint, never "latest", so every stack runs exactly that build.
   # pin.sh changes both lines of an app's entry when its pipeline offers a new version.
 images:
-- digest: sha256:af57f6ffb7ec766884a1ab97dcd897761aad651889df2cefd0b68779d26d44a3
+- digest: sha256:d3d9ae11e34500adcad47aa89fd525559ab1cd8e79fd206dc45e53318b557b82
   name: localhost:5001/calendar-notes-web
-  newTag: 1.0.43
+  newTag: 1.0.44
