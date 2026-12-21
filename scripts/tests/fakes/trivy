@@ -8,7 +8,7 @@ for argument in "$@"; do
   [ "$previous" = "--output" ] && output=$argument
   previous=$argument
 done
-image="${*: -1}"
+readonly image="${*: -1}"
 if [ -n "$output" ]; then
   if [ -n "${FAKE_SCAN_REPORT:-}" ]; then
     printf '%s\n' "$FAKE_SCAN_REPORT" > "$output"

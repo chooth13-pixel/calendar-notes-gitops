@@ -9,9 +9,9 @@ cd "$(dirname "$0")/.." || exit 1
 # Reason: "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, even when bats catches Ctrl-C and exits on its own, which would otherwise go on to the next test file.
 trap 'exit 130' INT
 
-tests="scripts/tests"
-bats="$tests/bats/bin/bats"
-helpers=("$tests/test_helper/bats-support/load.bash" "$tests/test_helper/bats-assert/load.bash")
+readonly tests="scripts/tests"
+readonly bats="$tests/bats/bin/bats"
+readonly helpers=("$tests/test_helper/bats-support/load.bash" "$tests/test_helper/bats-assert/load.bash")
 
 if ! [ -x "$bats" ] || ! [ -f "${helpers[0]}" ] || ! [ -f "${helpers[1]}" ]; then
   # Reason: a pipeline that skipped them would pass with its own scripts untested.

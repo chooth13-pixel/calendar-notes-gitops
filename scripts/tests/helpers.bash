@@ -6,7 +6,15 @@ bats_require_minimum_version 1.5.0
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
 
-# use_fakes: puts the mock tools in scripts/tests/fakes first on this test's PATH, so the scripts call them instead of the real kubectl, flux, docker, curl, trivy and kustomize. Each call is written to a log file. The change ends with the test.
+# use_fakes: puts the mock tools in scripts/tests/fakes first on this test's PATH, so the scripts call them instead of the real tools:
+# - kubectl
+# - flux
+# - docker
+# - curl
+# - trivy
+# - kustomize
+# - git-cliff
+# Each call is written to a log file. The change ends with the test.
 use_fakes() {
   # Reason: a pipeline that runs these tests passes on its own settings, which name the real tools, so they are cleared here.
   unset CLIFF DOCKER FLUX KUBECTL KUSTOMIZE TRIVY
@@ -35,7 +43,12 @@ SCRIPT
   chmod +x "$file"
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the seven scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh, scripts/shell-checks.sh and scripts/secret-scan.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to, and an empty decisions file with the exception files written from it lets the exceptions check pass.
+# make_gitops_repo: makes a throwaway gitops repo with:
+# - a copy of the seven scripts and their shared scripts/lib/
+# - its .gitignore
+# - a mock scripts/script-tests.sh, scripts/shell-checks.sh and scripts/secret-scan.sh
+# - small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit
+# The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to, and an empty decisions file with the exception files written from it lets the exceptions check pass.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
@@ -247,7 +260,11 @@ decided_entries() {
 # Use it as: decision "<finding>" "<field>"
 decision() {
   local finding=$1 field=$2
-  FINDING="$finding" yq ".images[].findings[] | select(.finding == strenv(FINDING)) | .$field" "$GITOPS/security/exceptions.yaml"
+  FINDING="$finding" yq "
+    .images[].findings[]
+    | select(.finding == strenv(FINDING))
+    | .$field
+  " "$GITOPS/security/exceptions.yaml"
 }
 
 # remove_decisions: removes the throwaway repo's decisions file, as before the first review.
@@ -255,7 +272,10 @@ remove_decisions() {
   rm "$GITOPS/security/exceptions.yaml"
 }
 
-# decisions_with: prints a decisions file with one entry per image given, each decided with an action, for one package and, for a program's own library, its file. Each entry's reason is "Reason for <finding>.", a not-affected one's justification is vulnerable_code_not_in_execute_path, and an accepted one ends on 2027-01-17.
+# decisions_with: prints a decisions file with one entry per image given, each decided with an action, for one package and, for a program's own library, its file. In each entry:
+# - the reason is "Reason for <finding>."
+# - a not-affected one's justification is vulnerable_code_not_in_execute_path
+# - an accepted one ends on 2027-01-17
 # Use it as: decisions_with "<image>" "<finding>" "<action>" "<package ID>" "<file, or empty>" [ ... five more ... ]
 decisions_with() {
   printf 'images:\n'

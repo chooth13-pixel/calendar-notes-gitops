@@ -1,5 +1,11 @@
 #!/usr/bin/env bats
-# Behavioral tests for promote.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for flux, kubectl, curl and docker, a bare repo as its origin and a throwaway signing key. They check the happy path of a promotion, its refusals (a retired set, a rejected web version, a set below the live web major), the record of each promotion, the warning and image cleanup for a new web major, and the pin offer after a rollback. The layout follows TESTS.md.
+# Behavioral tests for promote.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for flux, kubectl, curl and docker, a bare repo as its origin and a throwaway signing key. They check:
+# - the happy path of a promotion
+# - its refusals (a retired set, a rejected web version, a set below the live web major)
+# - the record of each promotion
+# - the warning and image cleanup for a new web major
+# - the pin offer after a rollback
+# The layout follows TESTS.md.
 
 load helpers
 
@@ -230,7 +236,7 @@ setup() {
 # AND release set 1.0.0
 # AND the registry holds web versions 0.3.0, 0.3.1 and 1.0.0
 # WHEN release set 1.0.0 is promoted with y
-# THEN the web and web test images of 0.3.0 and 0.3.1 are removed from the registry
+# THEN the web and web test images of 0.3.0 and 0.3.1 are removed
 # AND no 1.0.0 image is removed
 # AND their disk space is freed
 @test "given release set 0.2.53 holding web 0.3.1 live and release set 1.0.0 and the registry holds web versions 0.3.0, 0.3.1 and 1.0.0, when release set 1.0.0 is promoted with y, then the web and web test images of 0.3.0 and 0.3.1 are removed and no 1.0.0 image is removed and their disk space is freed" {

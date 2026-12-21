@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # A mock of docker in the script tests. It records the call and passes.
-# "run" starts a test image, and ends with FAKE_E2E_RESULT: 0 (the tests pass) by default, 1 when they fail, and 125 or more for Docker's own errors, such as a test image that can't start. When FAKE_E2E_INTERRUPT is set, it plays Ctrl-C during the tests instead: it sends INT to the pipeline run that holds the lock and ends with 130. A "run" of the Lighthouse image ends with FAKE_BUDGET_RESULT instead: 0 (the load-time budget holds) by default, 1 when a number is over its limit. A "run" that makes the trust store with certutil ends with FAKE_TRUST_STORE_RESULT, 0 by default.
+# "run" starts a test image, and ends with FAKE_E2E_RESULT:
+# - 0 (the tests pass) by default
+# - 1 when they fail
+# - 125 or more for Docker's own errors, such as a test image that can't start
+# When FAKE_E2E_INTERRUPT is set, it plays Ctrl-C during the tests instead: it sends INT to the pipeline run that holds the lock and ends with 130.
+# A "run" of the Lighthouse image ends with FAKE_BUDGET_RESULT instead:
+# - 0 (the load-time budget holds) by default
+# - 1 when a number is over its limit
+# A "run" that makes the trust store with certutil ends with FAKE_TRUST_STORE_RESULT, 0 by default.
 # "image inspect" finds an image only when FAKE_LOCAL_IMAGES, a space-separated list, names it. "image rm" ends with FAKE_IMAGE_RM_RESULT, 0 by default, with an error line when it fails.
 # "exec" plays the registry's garbage-collect: it writes a log line to the error stream, as the real one does, and ends with FAKE_GC_RESULT, 0 by default.
 echo "docker $*" >> "$FAKE_LOG"

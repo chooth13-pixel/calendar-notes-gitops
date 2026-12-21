@@ -9,8 +9,8 @@ cd "$(dirname "$0")/.." || exit 1
 
 trap 'exit 130' INT
 
-shellcheck="${SHELLCHECK:-shellcheck}"
-shfmt="${SHFMT:-shfmt}"
+readonly shellcheck="${SHELLCHECK:-shellcheck}"
+readonly shfmt="${SHFMT:-shfmt}"
 
 # check_tool: fails, with a message, when a tool can't be found.
 # Use it as: check_tool "<name>" "<command>" "<setting>"

@@ -1,4 +1,4 @@
-the scan review's decisions file |# calendar-notes-gitops
+# calendar-notes-gitops
 
 Part of Calendar Notes, with its docs in [`calendar-notes`](https://github.com/chooth13-pixel/calendar-notes) and its sibling repos [`calendar-notes-web`](https://github.com/chooth13-pixel/calendar-notes-web), [`calendar-notes-infra`](https://github.com/chooth13-pixel/calendar-notes-infra) and [`calendar-notes-platform`](https://github.com/chooth13-pixel/calendar-notes-platform).
 
@@ -16,7 +16,12 @@ flowchart TD
   flux --> health(["Health check: the web app is up"])
 ```
 
-- **Every change is tested before `main` moves:** script tests, a Kustomize build, a scan of every image the real stack names, the app images included, each app's end-to-end tests and a load-time budget, in a test stack that is wiped after each run.
+- **Every change is tested before `main` moves:** these checks run in a test stack that is wiped after each run:
+  - script tests
+  - a Kustomize build
+  - a scan of every image the real stack names, the app images included
+  - each app's end-to-end tests
+  - a load-time budget
 - **Only the tested build runs:** each app is pinned to an exact version and its registry fingerprint, and a release set records which versions passed together.
 - **Going live is one signed step:** `promote.sh` moves a signed `live` tag, the sync agent refuses one it can't trust, and a rollback is promoting an earlier release set.
 - **Runs on one machine:** the cluster, the image registry and every pipeline run locally with Docker and kind; nothing runs in the cloud.
@@ -66,8 +71,8 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 | `base/` | The shared description of the web app, and each app's pinned version and fingerprint | [Desired state](#desired-state) |
 | `prod/` | The real stack: its namespace, its route to the proxy, and the web server's log reader | [Desired state](#desired-state), [Log reader](#log-reader) |
 | `test/` | The throwaway test stack | [Desired state](#desired-state) |
-| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh`, `exceptions.sh`, `commit-message.sh`, `shell-checks.sh` and `secret-scan.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
-| `scripts/tests/` | The script tests, their mock tools, and bats as git submodules | [Script tests](#script-tests), [TESTS.md](TESTS.md) |
+| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh`, `exceptions.sh`, `commit-message.sh`, `shell-checks.sh`, `secret-scan.sh` and the test runner, `script-tests.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
+| `scripts/tests/` | The script tests (`*.bats`), their shared setup (`helpers.bash`), the mock tools (`fakes/`), and bats with its helpers as pinned git submodules (`bats/` and `test_helper/`) | [Script tests](#script-tests), [TESTS.md](TESTS.md) |
 | `.githooks/` | The hooks that start the pipeline on a test branch and check commit messages | [Starting on a test branch](#starting-on-a-test-branch) |
 | `lighthouse/` | The Lighthouse image and the load-time budget | [Load-time budget](#load-time-budget) |
 | `vex.openvex.json`, `.trivyignore.yaml`, `security/` | Reviewed scan findings, and the scan review's decisions file | [Image scan](#image-scan), [Scan review](#scan-review) |
@@ -92,13 +97,27 @@ The Desired-state check includes the script tests, and the Integration run holds
 ## Build-time choices
 
 - Where it runs: any machine that can run Docker and kind. Docker needs at least 6 GB of memory.
-- Tools: kubectl v1.37.2 (client), Flux v2.10.1, and [yq](https://github.com/mikefarah/yq) v4.55.1, which reads the YAML that Kustomize builds. The pipeline also needs [Trivy](https://trivy.dev) for the image scan.
+- Tools:
+  - kubectl v1.37.2 (client)
+  - Flux v2.10.1
+  - [yq](https://github.com/mikefarah/yq) v4.55.1, which reads the YAML that Kustomize builds
+
+  The pipeline also needs [Trivy](https://trivy.dev) for the image scan.
 - Cluster: kind, a small Kubernetes cluster that runs in Docker, on Kubernetes 1.37, built by `calendar-notes-infra`. The local image registry runs as a separate container linked to it.
 - Registry: a container named `calendar-notes-registry`, at `localhost:5001`, set up and linked to the cluster by `calendar-notes-infra`.
-- Addresses: the real app is `https://localhost:8080`, the test stack is `https://localhost:8081`, and the dashboards are `localhost:8082`. Both stacks are reached through the https proxy that `calendar-notes-platform` installs, with its self-signed certificate. Set by `calendar-notes-infra`, on the local machine only.
+- Addresses:
+  - the real app is `https://localhost:8080`
+  - the test stack is `https://localhost:8081`
+  - the dashboards are `localhost:8082`
+
+  Both stacks are reached through the https proxy that `calendar-notes-platform` installs, with its self-signed certificate. Set by `calendar-notes-infra`, on the local machine only.
 - Sync agent: Flux 2.10.1, installed by `calendar-notes-infra`.
 - Pipeline: a plain local script in this repo.
-- Observability: the metrics collector, the logs, the image scanner and the dashboards are in `calendar-notes-platform` (see [Observability](#observability)).
+- Observability: these are in `calendar-notes-platform` (see [Observability](#observability)):
+  - the metrics collector
+  - the logs
+  - the image scanner
+  - the dashboards
 
 ## Setup
 
@@ -106,7 +125,15 @@ Run these from the root of this repo. The script tests use bats, kept as git sub
 
 ### 1. Build the platform
 
-This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform: the cluster with its three addresses, the local image registry and its link to the cluster, the sync agent with its secrets, what it follows in this repo, and the pipelines' own login with their key file. Follow its README first. Then install the shared services with `calendar-notes-platform`, whose README also makes the https certificate: both stacks' routes need its proxy, so the real app and a pipeline run here need it too.
+This repo says what runs in the cluster, not how the cluster is built. The platform is built by `calendar-notes-infra`, with Terraform:
+
+- the cluster with its three addresses
+- the local image registry and its link to the cluster
+- the sync agent with its secrets
+- what it follows in this repo
+- the pipelines' own login with their key file
+
+Follow its README first. Then install the shared services with `calendar-notes-platform`, whose README also makes the https certificate: both stacks' routes need its proxy, so the real app and a pipeline run here need it too.
 
 Once it is built, the sync agent follows the signed `live` tag in this repo on GitHub. The commit the tag points at is the promoted desired state. It applies one item from it: the web app (`prod/`). `.sourceignore` keeps what it fetches to `base/` and `prod/`.
 
@@ -162,7 +189,7 @@ Each line of the output should end with `(dry run)`, with no errors.
 
 ### Check the test stack
 
-Print the test stack, and check that it differs from the real stack only in its namespace, its service type and its route. The diff also shows the real stack's Namespace and its log reader, as only the real stack creates its namespace:
+Print the test stack, and check that it differs from the real stack only in its namespace and its route. The diff also shows the real stack's Namespace and its log reader, as only the real stack creates its namespace:
 
 ```sh
 kubectl kustomize test
@@ -197,7 +224,7 @@ flowchart TD
   ready -- "no" --> refused(["Refused: no pin is made"])
   ready -- "yes" --> branch["Make the test branch test/app-version from main, and switch to it"]
   branch --> setimage["Pin: kustomize edit set image writes the app's newTag and digest in base/"]
-  setimage --> commit["Commit 'chore: pin app version', with the image lines, hooks off"]
+  setimage --> commit["Commit such as 'chore: pin web version 0.2.1', with the image lines, hooks off"]
   commit --> run["Start the pipeline on the test branch, and wait for it"]
   branch & setimage & commit -- "fails" --> undo(["Undone: back to the branch it was on, test branch deleted"])
   run -- "passes" --> passed(["Passed: main holds the pin"])
@@ -232,7 +259,27 @@ PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.cr
 
 The Desired-state check also needs [ShellCheck](https://github.com/koalaman/shellcheck#installing) 0.12 and [shfmt](https://github.com/mvdan/sh#shfmt) 3.15, to lint the shell scripts and check their layout (see [SCRIPTS.md](SCRIPTS.md)), and [gitleaks](https://github.com/gitleaks/gitleaks#installing) 8.30, to scan every commit for keys, tokens and passwords.
 
-> **Note: tools not on the PATH.** The pipeline finds kubectl, docker, trivy, yq, shellcheck, shfmt and gitleaks on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER`, `TRIVY`, `YQ`, `SHELLCHECK`, `SHFMT` and `GITLEAKS`:
+> **Note: tools not on the PATH.** The pipeline finds these tools on the PATH:
+>
+> - kubectl
+> - docker
+> - trivy
+> - yq
+> - shellcheck
+> - shfmt
+> - gitleaks
+>
+> To use copies kept elsewhere, name them in these variables:
+>
+> - `KUBECTL`
+> - `DOCKER`
+> - `TRIVY`
+> - `YQ`
+> - `SHELLCHECK`
+> - `SHFMT`
+> - `GITLEAKS`
+>
+> For example:
 >
 > ```sh
 > KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy YQ=<tools-dir>/yq SHELLCHECK=<tools-dir>/shellcheck SHFMT=<tools-dir>/shfmt GITLEAKS=<tools-dir>/gitleaks PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
@@ -274,9 +321,28 @@ A run's output shows only in the terminal that started it, and is not kept once 
 
 ### Script tests
 
-`./scripts/script-tests.sh` tests `pipeline.sh`, `promote.sh`, `pin.sh`, `main-check.sh`, `scan-review.sh` and `exceptions.sh` themselves, with no cluster, Docker, registry or GitHub. It needs yq. It shows each test file's passed and failed counts, then only its failed tests with why they failed, and last the total; `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them.
+`./scripts/script-tests.sh` tests these scripts themselves, with no cluster, Docker, registry or GitHub:
 
-The behavioral tests, `scripts/tests/*-run.bats`, `scripts/tests/scan-review.bats` and `scripts/tests/exceptions.bats`, run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of `kubectl`, `flux`, `docker`, `curl`, `kustomize` and `trivy`, and come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. The promotion tests give the throwaway repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. What each test checks is in its name. The tests follow [TESTS.md](TESTS.md).
+- `pipeline.sh`
+- `promote.sh`
+- `pin.sh`
+- `main-check.sh`
+- `scan-review.sh`
+- `exceptions.sh`
+
+It needs yq. It shows each test file's passed and failed counts, then only its failed tests with why they failed, and last the total; `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them.
+
+The behavioral tests, `scripts/tests/*-run.bats`, `scripts/tests/scan-review.bats` and `scripts/tests/exceptions.bats`, run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of these tools:
+
+- `kubectl`
+- `flux`
+- `docker`
+- `curl`
+- `kustomize`
+- `trivy`
+- `git-cliff`
+
+They come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. The promotion tests give the throwaway repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. What each test checks is in its name. The tests follow [TESTS.md](TESTS.md).
 
 Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
 
@@ -319,7 +385,14 @@ A reviewed high or critical finding with no fixed image yet can be let through i
 
 A statement that doesn't match leaves the finding in place, so a mistake shows up as a stopped run.
 
-**Accepted for now:** the risky code does run here, but the risk is accepted until a fixed image exists. These go on the allow list, `.trivyignore.yaml`. Each entry names the finding's ID, why it is accepted, where it was found, and the date its skip ends. For a program's own libraries, that is the file in the image, under `paths` (the first column of Trivy's findings, such as `bin/prometheus`); for a system package, it is the package and its exact version, under `purls` (such as `pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1`). The same ID in another file still stops the run, and after the end date the finding stops the run again:
+**Accepted for now:** the risky code does run here, but the risk is accepted until a fixed image exists. These go on the allow list, `.trivyignore.yaml`. Each entry names:
+
+- the finding's ID
+- why it is accepted
+- where it was found
+- the date its skip ends
+
+For a program's own libraries, that is the file in the image, under `paths` (the first column of Trivy's findings, such as `bin/prometheus`); for a system package, it is the package and its exact version, under `purls` (such as `pkg:deb/debian/libzstd1@1.5.7%2Bdfsg-1`). The same ID in another file still stops the run, and after the end date the finding stops the run again:
 
 ```yaml
 vulnerabilities:
@@ -339,9 +412,25 @@ A scan review decides on every high and critical finding again, at least before 
 ```sh
 ./scripts/scan-review.sh
 ```
-It scans the same images as the pipeline, or takes an app image's or test image's kept report in place of its pinned version after a failed run, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with its title, description, packages, files, severity and fixed versions. A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept and its earlier action in `previous_action`; a finding that is gone is dropped. Its head comment explains each field and action.
+It scans the same images as the pipeline, or takes an app image's or test image's kept report in place of its pinned version after a failed run, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with these fields:
 
-The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in its impact, risk, action and reason. Then write the exception files from the decisions file, and commit all three:
+- its title
+- its description
+- its packages
+- its files
+- its severity
+- its fixed versions
+
+A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept and its earlier action in `previous_action`; a finding that is gone is dropped. Its head comment explains each field and action.
+
+The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in:
+
+- its impact
+- its risk
+- its action
+- its reason
+
+Then write the exception files from the decisions file, and commit all three:
 ```sh
 ./scripts/exceptions.sh
 ```
@@ -350,7 +439,11 @@ Only two actions write an exception: `not-affected` a VEX statement, and `accept
 ### Troubleshooting: Pipeline failure due to a scan finding
 A run that stops at "Scan the images, high and critical findings" names each finding with its image and package. If a newer image has the fix, update to it. Otherwise, let the finding through with a decision in `security/exceptions.yaml`, not by editing `.trivyignore.yaml` or `vex.openvex.json`, which the Desired-state check refuses:
 1. Run `./scripts/scan-review.sh`, which adds the finding as an `undecided` entry with its packages and files filled in. To scan only the one image, copy an existing entry instead, and take its package IDs from `trivy image --format json <image>` (each finding's `PkgIdentifier.PURL`, without the part from `?`).
-2. Fill in its impact, risk, action and reason, with a justification for `not-affected` or an end date for `accept`.
+2. Fill in these, with a justification for `not-affected` or an end date for `accept`:
+   - its impact
+   - its risk
+   - its action
+   - its reason
 3. Run `./scripts/exceptions.sh`, then commit the decisions file and both exception files.
 
 ### Load-time budget
@@ -376,18 +469,37 @@ Git hooks in `.githooks/` start the pipeline on their own whenever a test branch
 
 ```sh
 git config core.hooksPath .githooks
+git config branch.main.mergeoptions --no-ff
 ```
 
 The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
 
-A run started by a hook takes `PIPELINE_KUBECONFIG`, `PIPELINE_CERTIFICATE`, `KUBECTL`, `YQ`, `SHELLCHECK`, `SHFMT` and `GITLEAKS` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
+A run started by a hook takes these settings from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit:
+
+- `PIPELINE_KUBECONFIG`
+- `PIPELINE_CERTIFICATE`
+- `KUBECTL`
+- `YQ`
+- `SHELLCHECK`
+- `SHFMT`
+- `GITLEAKS`
+
+Set them once. They stay in `.git/config`, which is never committed:
 
 ```sh
 git config pipeline.kubeconfig <key-file>
 git config pipeline.certificate <cert-dir>/calendar-notes.crt
 ```
 
-> **Note: tools not on the PATH.** A run finds kubectl, yq, shellcheck, shfmt and gitleaks on the PATH. To use copies kept elsewhere, set them once in git config too:
+> **Note: tools not on the PATH.** A run finds these tools on the PATH:
+>
+> - kubectl
+> - yq
+> - shellcheck
+> - shfmt
+> - gitleaks
+>
+> To use copies kept elsewhere, set them once in git config too:
 >
 > ```sh
 > git config pipeline.kubectl <tools-dir>/kubectl
@@ -397,7 +509,7 @@ git config pipeline.certificate <cert-dir>/calendar-notes.crt
 > git config pipeline.gitleaks <tools-dir>/gitleaks
 > ```
 
-A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is only behind, makes no commit, so it is not refused. Only the pipeline should move `main`.
+`branch.main.mergeoptions --no-ff` makes every merge on `main` a merge commit, even when `main` is only behind, so the hooks refuse it too. Only the pipeline moves `main`.
 
 ### Test branches
 

@@ -17,9 +17,9 @@ trim = true
 [git]
 conventional_commits = true
 filter_unconventional = true
-# Every commit in the range belongs to the new section, whatever tags it has, so no tag starts a release of its own.
+# Reason: every commit in the range belongs to the new section, whatever tags it has, so no tag starts a release of its own.
 tag_pattern = "^$"
-# The "<!-- n -->" in each group's name sets the order of the headings, and is not shown.
+# Reason: the "<!-- n -->" in each group's name sets the order of the headings, and is not shown.
 commit_parsers = [
   { message = "^docs: changelog for ", skip = true },
   { message = "^fix\\(security\\)", group = "<!-- 0 -->Security" },

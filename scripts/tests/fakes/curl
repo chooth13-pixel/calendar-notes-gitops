@@ -5,7 +5,7 @@
 # A call for a repository's versions (".../v2/<repository>/tags/list") gets the versions in FAKE_REGISTRY_VERSIONS, a space-separated list, or none.
 echo "curl $*" >> "$FAKE_LOG"
 [[ "$*" == *"%{http_code}"* ]] && printf '200' && exit 0
-url="${*: -1}"
+readonly url="${*: -1}"
 if [[ " $* " == *" -sfI "* && "$url" =~ /v2/([^/]+)/manifests/([^/]+)$ ]]; then
   printf 'Docker-Content-Digest: %s\r\n' "${FAKE_SHARED_FINGERPRINT:-sha256:${BASH_REMATCH[1]}-${BASH_REMATCH[2]}}"
 fi

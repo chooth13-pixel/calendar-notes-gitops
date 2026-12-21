@@ -2,15 +2,22 @@
 #
 # The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
-#   Branch check:        one run at a time: a run that finds another going fails. yq is there. The run is on a test branch (test/<name>), everything is committed, main has not moved past it, and every commit on the branch has a typed message (scripts/commit-message.sh).
+#   Branch check:        one run at a time: a run that finds another going fails. yq is there. These also hold:
+#     - the run is on a test branch (test/<name>)
+#     - everything is committed
+#     - main has not moved past it
+#     - every commit on the branch has a typed message (scripts/commit-message.sh)
 #   Desired-state check: the shell scripts pass ShellCheck and shfmt (scripts/shell-checks.sh), which fails when either is missing. No commit holds a secret (scripts/secret-scan.sh), which fails when gitleaks is missing. The script tests pass, which fail when bats is missing. The scan exceptions match the decisions file (scripts/exceptions.sh --check). Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
 #   Image scan:          each pinned app image and its test image, by their version, then every other image the real stack names, such as the log reader beside the web app, are scanned for known security problems. The report of each app image or test image whose scan fails is kept in security/failed-scans/, for the scan review, and the reports of the run before are cleared first. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json, both written from security/exceptions.yaml. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. Before them, the test browsers' trust store is made from the https certificate and lent to every test container. Then, in another fresh test stack, the Lighthouse image checks the web app's load-time budget (lighthouse/web.json). It needs PIPELINE_KUBECONFIG, PIPELINE_CERTIFICATE and Docker.
 #   Release set:         when the app differs from main (a pinned version, or base/, prod/ or test/), a release set tag records each app's version, which passed together. It is named after the web version, such as release/1.0.3, with a config count, such as release/1.0.3+config.2, when that web version already has a set. A pass that changes only the pipeline, the scripts or the docs records none. When a set is recorded, a CHANGELOG.md section for it is built by git-cliff from the commit messages and committed with the hooks off. Either way main moves forward to the newest commit, the folder switches to main, and the test branch is deleted.
-#   Image cleanup:       first removes from this machine's Docker each test image the run fetched from the registry; a copy that was already there, such as one an app's pipeline just built, stays. Then it frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs Docker when the run fetched a test image, and curl only when it removes an image from the registry.
+#   Image cleanup:       first removes from this machine's Docker each test image the run fetched from the registry; a copy that was already there, such as one an app's pipeline just built, stays. Then it frees each app version whose tests failed in this run, and the test version a failed run was testing, whatever stage failed, so its pipeline can use the version again, unless a release set names it. It removes the image and the test image by the fingerprints its pipeline recorded in its "chore: pin <app> version" commit, when it recorded them as new, and only the version's name when it recorded an image an earlier version has too, so that image stays. Then it frees the disk space. Every other image stays. It runs after every run that held the lock: pass, fail or Ctrl-C. It needs Docker when the run fetched a test image or removes an image from the registry, and curl only when it removes one.
 #
-# It ends with 0 when the run passed, 3 when an app's end-to-end tests failed or a run on a test version failed in any way, and 1 or another code when any other run failed or was stopped.
+# It ends with:
+# - 0 when the run passed
+# - 3 when an app's end-to-end tests failed or a run on a test version failed in any way
+# - 1 or another code when any other run failed or was stopped
 # Its script conventions are in SCRIPTS.md.
 
 ########################
@@ -341,7 +348,12 @@ test_apps() {
   done <<< "$(pinned_apps)"
 }
 
-# check_budget: loads the web app in a fresh test stack with the Lighthouse image, and fails when First Contentful Paint, Largest Contentful Paint or the first-load size is over its limit in lighthouse/web.json. It runs after the end-to-end tests, so a broken page fails with a clear test message instead of a missing number.
+# check_budget: loads the web app in a fresh test stack with the Lighthouse image, and fails when any of these is over its limit in lighthouse/web.json:
+# - First Contentful Paint
+# - Largest Contentful Paint
+# - the first-load size
+# - the script size
+# It runs after the end-to-end tests, so a broken page fails with a clear test message instead of a missing number.
 # The settings folder is mounted read-only.
 # Reason: the Lighthouse image runs as node, so the trust store is mounted where node's browser looks. "--ipc=host" gives Chrome the shared memory it needs, as for the end-to-end tests.
 check_budget() {

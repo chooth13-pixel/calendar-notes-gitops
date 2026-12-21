@@ -10,7 +10,13 @@
 #   Older images:  after a new web major, removes every web image and web test image of an older major from the local registry, then frees their disk space.
 #   Rollback:      after promoting a set older than the live one, asks y/N whether to pin its web version on main through pin.sh, so later changes are tested with it.
 #
-# It needs git with a signing key, flux, kubectl with an admin login to the real cluster, and yq; curl and Docker too, when it removes older-major images. It starts no pipeline run, unless the rollback pin is answered with y.
+# It needs:
+# - git with a signing key
+# - flux
+# - kubectl with an admin login to the real cluster
+# - yq
+# - curl and Docker too, when it removes older-major images
+# It starts no pipeline run, unless the rollback pin is answered with y.
 # Its script conventions are in SCRIPTS.md.
 
 #########################

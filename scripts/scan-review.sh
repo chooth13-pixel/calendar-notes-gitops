@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
 #
-# Runs a scan review of every image the real stack (prod/) names, each pinned app image and its test image at the same version included. When the pipeline kept the report of a newer version of an app image or test image whose scan failed, in security/failed-scans/, the review takes that report in place of scanning the pinned version, as image cleanup has removed the failed version: it scans them with no exceptions, and updates the decisions file, security/exceptions.yaml, for a person to decide on each high and critical finding: upgrade, fix, replace, mitigate, mark it not affected, or accept it for now. It leaves out the app images.
+# Runs a scan review of every image the real stack (prod/) names, each pinned app image and its test image at the same version included. When the pipeline kept the report of a newer version of an app image or test image whose scan failed, in security/failed-scans/, the review takes that report in place of scanning the pinned version, as image cleanup has removed the failed version: it scans them with no exceptions, and updates the decisions file, security/exceptions.yaml, for a person to decide on each high and critical finding:
+# - upgrade
+# - fix
+# - replace
+# - mitigate
+# - mark it not affected
+# - accept it for now
 #
 #   Decisions file: security/exceptions.yaml, grouped by image, one entry per finding. A new finding is added as an undecided draft. A decided one keeps its decision, unless its packages or files changed, which makes it undecided again, keeping its reason, and its earlier action in previous_action until it is decided again. A finding that is gone is dropped.
 #   Summary:        the entries added, reopened and dropped, and how many are kept and still undecided.
 #
-# It needs kubectl, yq, Trivy and the internet, but no cluster. It commits nothing.
+# It needs these, but no cluster:
+# - kubectl
+# - yq
+# - Trivy
+# - the internet
+# It commits nothing.
 #
 # Use it as: ./scripts/scan-review.sh
 # Its script conventions are in SCRIPTS.md.
@@ -114,7 +125,15 @@ findings_step() {
   image_findings "$image" --quiet --format json --output "$work_dir/$number.json"
 }
 
-# finding_rows: prints one JSON line per finding and package in a Trivy report, with its image, finding, title (Trivy's, or the first sentence of the description when Trivy's is missing or cut off with " ..."), description, severity, package (its full ID, without qualifiers such as the distro, or name@version when Trivy gives no full ID), fixed version, and, for a program's own libraries, the file in the image.
+# finding_rows: prints one JSON line per finding and package in a Trivy report, with these fields:
+# - its image
+# - finding
+# - title (Trivy's, or the first sentence of the description when Trivy's is missing or cut off with " ...")
+# - description
+# - severity
+# - package (its full ID, without qualifiers such as the distro, or name@version when Trivy gives no full ID)
+# - fixed version
+# - for a program's own libraries, the file in the image
 # Reason: Trivy's title for a Go library's finding is its description cut off at about 70 characters.
 # Use it as: finding_rows "<Trivy report>"
 finding_rows() {

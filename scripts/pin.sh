@@ -10,7 +10,11 @@
 #   Undo:    when the branch, pin or commit step fails, the folder goes back to the branch it was on, and the test branch is deleted, so nothing is left behind.
 #
 # With --check, it only says whether this folder can take a test version now, through main-check.sh, and changes nothing, so an app's pipeline can stop before it builds anything.
-# It ends with 0 when the pin is made and its pipeline passed, 1 when no pin is made, and 3 when its pipeline failed in any way, such as in the app's end-to-end tests or on a stopped cluster, with a warning naming where. The pipeline's image cleanup then frees the version. With --check, it ends with 0 when the folder can take a test version, and 1 with the reason when not.
+# It ends with:
+# - 0 when the pin is made and its pipeline passed
+# - 1 when no pin is made
+# - 3 when its pipeline failed in any way, such as in the app's end-to-end tests or on a stopped cluster, with a warning naming where
+# The pipeline's image cleanup then frees the version. With --check, it ends with 0 when the folder can take a test version, and 1 with the reason when not.
 # Use it as: ./scripts/pin.sh <app> <version> <fingerprint> "<image lines>"
 # Or as:     ./scripts/pin.sh --check
 # It needs git and kustomize v5 or later. KUSTOMIZE, or pipeline.kustomize in this copy's git config, can name a copy that is not on the PATH.

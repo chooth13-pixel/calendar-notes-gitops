@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 #
-# Helpers for the local image registry, shared by pipeline.sh and promote.sh: list a repository's versions, read a version's fingerprint, remove an image or one version's name, and free the disk space of removed images.
+# Helpers for the local image registry, shared by pipeline.sh and promote.sh:
+# - list a repository's versions
+# - read a version's fingerprint
+# - remove an image or one version's name
+# - free the disk space of removed images
 # Use it as: source scripts/lib/registry.sh   (from the repo folder, after the script moves there)
 # It needs curl, and Docker to free disk space. DOCKER can name another docker, such as a copy that is not on the PATH.
 # Its script conventions are in SCRIPTS.md.

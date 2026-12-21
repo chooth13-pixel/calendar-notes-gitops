@@ -1,6 +1,10 @@
 # The Lighthouse CI image that checks the web app's load-time budget. The pipeline builds it on this machine and never pushes it.
 # Use it as: docker run --rm --init --ipc=host -v <this folder>:/budget:ro -v <store-dir>:/home/node/.pki/nssdb <image> /budget/check.sh <address>
-# It holds only Node, Lighthouse CI, Debian's Chromium, and NSS's certutil (libnss3-tools), which the pipeline uses to make the test browsers' trust store from the https certificate (see scripts/pipeline.sh).
+# It holds only:
+# - Node
+# - Lighthouse CI
+# - Debian's Chromium
+# - NSS's certutil (libnss3-tools), which the pipeline uses to make the test browsers' trust store from the https certificate (see scripts/pipeline.sh).
 # Reason: the public Lighthouse CI image sits on an older Debian with tools the check never uses, such as git, ssh and wget, and its scan shows many high findings with no fix, so this image is built here instead.
 # The Lighthouse CI version below is pinned, and it pins its own Lighthouse version.
 # Reason: Debian's Chromium is not pinned, so it gets Debian's security updates.
