@@ -35,7 +35,7 @@ SCRIPT
   chmod +x "$file"
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the seven scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh and scripts/shell-checks.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to, and an empty decisions file with the exception files written from it lets the exceptions check pass.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the seven scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh, scripts/shell-checks.sh and scripts/secret-scan.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to, and an empty decisions file with the exception files written from it lets the exceptions check pass.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
@@ -47,6 +47,8 @@ make_gitops_repo() {
   printf '#!/usr/bin/env bash\necho "script-tests.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/script-tests.sh"
   chmod +x "$dir/scripts/script-tests.sh"
   printf '#!/usr/bin/env bash\necho "shell-checks.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/shell-checks.sh"
+  printf '#!/usr/bin/env bash\necho "secret-scan.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/secret-scan.sh"
+  chmod +x "$dir/scripts/secret-scan.sh"
   chmod +x "$dir/scripts/shell-checks.sh"
   printf '#!/usr/bin/env bash\necho "commit-message.sh $*" >> "$FAKE_LOG"\n' > "$dir/scripts/commit-message.sh"
   chmod +x "$dir/scripts/commit-message.sh"

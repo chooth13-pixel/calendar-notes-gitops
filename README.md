@@ -65,7 +65,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 | `base/` | The shared description of the web app, and each app's pinned version and fingerprint | [Desired state](#desired-state) |
 | `prod/` | The real stack: its namespace, its route to the proxy, and the web server's log reader | [Desired state](#desired-state), [Log reader](#log-reader) |
 | `test/` | The throwaway test stack | [Desired state](#desired-state) |
-| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh`, `exceptions.sh`, `commit-message.sh` and `shell-checks.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
+| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh`, `exceptions.sh`, `commit-message.sh`, `shell-checks.sh` and `secret-scan.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
 | `scripts/tests/` | The script tests, their mock tools, and bats as git submodules | [Script tests](#script-tests), [TESTS.md](TESTS.md) |
 | `.githooks/` | The hooks that start the pipeline on a test branch and check commit messages | [Starting on a test branch](#starting-on-a-test-branch) |
 | `lighthouse/` | The Lighthouse image and the load-time budget | [Load-time budget](#load-time-budget) |
@@ -229,12 +229,12 @@ curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oc
 PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
 ```
 
-The Desired-state check also needs [ShellCheck](https://github.com/koalaman/shellcheck#installing) 0.12 and [shfmt](https://github.com/mvdan/sh#shfmt) 3.15, to lint the shell scripts and check their layout (see [SCRIPTS.md](SCRIPTS.md)).
+The Desired-state check also needs [ShellCheck](https://github.com/koalaman/shellcheck#installing) 0.12 and [shfmt](https://github.com/mvdan/sh#shfmt) 3.15, to lint the shell scripts and check their layout (see [SCRIPTS.md](SCRIPTS.md)), and [gitleaks](https://github.com/gitleaks/gitleaks#installing) 8.30, to scan every commit for keys, tokens and passwords.
 
-> **Note: tools not on the PATH.** The pipeline finds kubectl, docker, trivy, yq, shellcheck and shfmt on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER`, `TRIVY`, `YQ`, `SHELLCHECK` and `SHFMT`:
+> **Note: tools not on the PATH.** The pipeline finds kubectl, docker, trivy, yq, shellcheck, shfmt and gitleaks on the PATH. To use copies kept elsewhere, name them in `KUBECTL`, `DOCKER`, `TRIVY`, `YQ`, `SHELLCHECK`, `SHFMT` and `GITLEAKS`:
 >
 > ```sh
-> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy YQ=<tools-dir>/yq SHELLCHECK=<tools-dir>/shellcheck SHFMT=<tools-dir>/shfmt PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
+> KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy YQ=<tools-dir>/yq SHELLCHECK=<tools-dir>/shellcheck SHFMT=<tools-dir>/shfmt GITLEAKS=<tools-dir>/gitleaks PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
 > ```
 
 Each stage's details and the exit codes are in the script's own header, and its script conventions in [SCRIPTS.md](SCRIPTS.md).
@@ -261,7 +261,7 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 | Stage | What runs | What stops the run |
 |---|---|---|
 | Branch check | Claims the run's lock, then checks that the run is on a test branch, that every file is committed, that `main` has not moved since the branch began, and that every commit on the branch has a typed message (see [Commit messages](#commit-messages)) | Another run going; any other branch, such as `dev`; an uncommitted or untracked file, because the stages test the files on disk but the release set is recorded on the commit; `main` having moved, because the two changes were never tested together (bring the branch up to date, which starts a fresh run); or a message without a type |
-| Desired-state check | The shell checks, ShellCheck and shfmt (see [SCRIPTS.md](SCRIPTS.md)), the [script tests](#script-tests), the scan exceptions against the decisions file (see [Scan review](#scan-review)), a check that every app is pinned with its full registry fingerprint, then a Kustomize build of `prod/` and `test/` | A ShellCheck finding, a badly laid out script, ShellCheck or shfmt not found, a failing script test or missing bats submodules, exception files that don't match the decisions file, an app pinned without a fingerprint, or a stack that doesn't build |
+| Desired-state check | The shell checks, ShellCheck and shfmt (see [SCRIPTS.md](SCRIPTS.md)), a gitleaks scan of every commit for secrets, the [script tests](#script-tests), the scan exceptions against the decisions file (see [Scan review](#scan-review)), a check that every app is pinned with its full registry fingerprint, then a Kustomize build of `prod/` and `test/` | A ShellCheck finding, a badly laid out script, ShellCheck or shfmt not found, a commit holding a key, token or password, gitleaks not found, a failing script test or missing bats submodules, exception files that don't match the decisions file, an app pinned without a fingerprint, or a stack that doesn't build |
 | Image scan | Trivy on each pinned app image and its test image, then every other image the real stack names, then a build and scan of the Lighthouse image (see [Image scan](#image-scan)) | A high or critical finding that isn't marked as reviewed, or an image that can't be fetched or scanned |
 | Integration run | Each app's end-to-end tests from its test image, one app at a time, then the web app's [load-time budget](#load-time-budget), each in a fresh test stack through `test-stack.sh` | The first app whose tests fail, a number over its budget, or a test stack that doesn't come up |
 | Release set | Records a release set when an app or its config changed (see [Versions and release sets](#versions-and-release-sets)), commits its [changelog](#changelog) section, moves `main` forward, switches the folder to `main` and deletes the test branch | `main` can't be moved forward |
@@ -379,20 +379,21 @@ git config core.hooksPath .githooks
 
 The hooks are plain `sh` scripts, so they work wherever git does. To check that they are on, `git config --get core.hooksPath` should print `.githooks`.
 
-A run started by a hook takes `PIPELINE_KUBECONFIG`, `PIPELINE_CERTIFICATE`, `KUBECTL`, `YQ`, `SHELLCHECK` and `SHFMT` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
+A run started by a hook takes `PIPELINE_KUBECONFIG`, `PIPELINE_CERTIFICATE`, `KUBECTL`, `YQ`, `SHELLCHECK`, `SHFMT` and `GITLEAKS` from this copy's own git config when they are not already set, so it works whichever terminal or app makes the commit. Set them once. They stay in `.git/config`, which is never committed:
 
 ```sh
 git config pipeline.kubeconfig <key-file>
 git config pipeline.certificate <cert-dir>/calendar-notes.crt
 ```
 
-> **Note: tools not on the PATH.** A run finds kubectl, yq, shellcheck and shfmt on the PATH. To use copies kept elsewhere, set them once in git config too:
+> **Note: tools not on the PATH.** A run finds kubectl, yq, shellcheck, shfmt and gitleaks on the PATH. To use copies kept elsewhere, set them once in git config too:
 >
 > ```sh
 > git config pipeline.kubectl <tools-dir>/kubectl
 > git config pipeline.yq <tools-dir>/yq
 > git config pipeline.shellcheck <tools-dir>/shellcheck
 > git config pipeline.shfmt <tools-dir>/shfmt
+> git config pipeline.gitleaks <tools-dir>/gitleaks
 > ```
 
 A fast-forward of `main`, such as `git merge <branch>` on `main` when `main` is only behind, makes no commit, so it is not refused. Only the pipeline should move `main`.

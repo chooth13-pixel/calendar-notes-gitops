@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, that a missing https certificate or trust store stops the run before any test stack is made, the release set name, a pass that records no release set, the image cleanup and exit code after failed end-to-end tests, that a broken load-time budget fails the run, and the removal from local Docker of the test images the run fetched. The layout follows TESTS.md.
+# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl and trivy. The real test-stack.sh runs too. They check the happy path of a run on a test branch, the shell checks and secret scan it runs, that a missing https certificate or trust store stops the run before any test stack is made, the release set name, a pass that records no release set, the image cleanup and exit code after failed end-to-end tests, that a broken load-time budget fails the run, and the removal from local Docker of the test images the run fetched. The layout follows TESTS.md.
 
 load helpers
 
@@ -8,6 +8,27 @@ setup() {
   set_up_repos
 }
 
+# Feature: Pipeline checks
+
+# GIVEN a test branch pinning web 0.2.1
+# WHEN the pipeline runs
+# THEN the shell checks run, with ShellCheck and shfmt
+# AND the secret scan runs, with gitleaks
+@test "given a test branch pinning web 0.2.1, when the pipeline runs, then the shell checks run, with ShellCheck and shfmt, and the secret scan runs, with gitleaks" {
+  # Arrange
+  set_release_set 0.2.4 0.2.0
+  set_test_branch 0.2.1 "Web image: sha256:feed (for cleanup purpose)"
+  stub_e2e_result 0
+
+  # Act
+  run "$GITOPS/scripts/pipeline.sh"
+
+  # Assert
+  run grep --fixed-strings --line-regexp "shell-checks.sh" "$FAKE_LOG"
+  assert_success
+  run grep --fixed-strings --line-regexp "secret-scan.sh" "$FAKE_LOG"
+  assert_success
+}
 # Feature: Release tagging
 
 # GIVEN a test branch pinning web 0.2.1 after release set 0.2.4

@@ -13,5 +13,6 @@ for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"
 [ -n "${YQ:-}" ] || YQ=$(git config --type=path --get pipeline.yq)
 [ -n "${SHELLCHECK:-}" ] || SHELLCHECK=$(git config --type=path --get pipeline.shellcheck)
 [ -n "${SHFMT:-}" ] || SHFMT=$(git config --type=path --get pipeline.shfmt)
-export PIPELINE_KUBECONFIG PIPELINE_CERTIFICATE KUBECTL CLIFF YQ SHELLCHECK SHFMT
+[ -n "${GITLEAKS:-}" ] || GITLEAKS=$(git config --type=path --get pipeline.gitleaks)
+export PIPELINE_KUBECONFIG PIPELINE_CERTIFICATE KUBECTL CLIFF YQ SHELLCHECK SHFMT GITLEAKS
 exec ./scripts/pipeline.sh
