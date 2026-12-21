@@ -2,6 +2,13 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.45 (2026-12-21)
+
+### Other
+
+- Link the docs repo by its new name and describe the app as date-only (docs)
+- Pin web version 1.0.45 (chore)
+
 ## release/1.0.44 (2026-12-21)
 
 ### Other
