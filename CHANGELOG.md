@@ -2,6 +2,13 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.46 (2026-12-21)
+
+### Other
+
+- Fail the pipeline when a commit holds a secret (ci)
+- Pin web version 1.0.46 (chore)
+
 ## release/1.0.45 (2026-12-21)
 
 ### Other
