@@ -57,6 +57,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
   - [Check the cluster's status](#check-the-clusters-status)
 - [Observability](#observability)
   - [Log reader](#log-reader)
+- [License](#license)
 
 ## Where it lives
 
@@ -598,3 +599,7 @@ One part of it lives here, because it runs inside the web pod: the web server's 
 It uses the same Fluent Bit image as the log collector in `calendar-notes-platform`, so both share one version and one set of reviewed scan findings: its decisions are in both repos' `security/exceptions.yaml`, which write the "not affected" statements in each `vex.openvex.json`. To update it, change the image tag in `prod/log-reader-patch.yaml` and in the platform's `observability/log-collector-values.yaml` together.
 
 To check its numbers, see the `calendar-notes-platform` README, Check the web server's numbers.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
