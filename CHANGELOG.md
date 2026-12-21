@@ -2,6 +2,14 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.44 (2026-12-21)
+
+### Other
+
+- Review the e2e image's unfixed findings (chore)
+- Lint and format the bash scripts (ci)
+- Pin web version 1.0.44 (chore)
+
 ## release/1.0.43 (2026-12-21)
 
 ### Added
