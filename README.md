@@ -1,8 +1,8 @@
 the scan review's decisions file |# calendar-notes-gitops
 
-Part of Calendar Notes, with its docs in [`calendar-notes-docs`](https://github.com/chooth13-pixel/calendar-notes-docs) and its sibling repos [`calendar-notes-web`](https://github.com/chooth13-pixel/calendar-notes-web), [`calendar-notes-infra`](https://github.com/chooth13-pixel/calendar-notes-infra) and [`calendar-notes-platform`](https://github.com/chooth13-pixel/calendar-notes-platform).
+Part of Calendar Notes, with its docs in [`calendar-notes`](https://github.com/chooth13-pixel/calendar-notes) and its sibling repos [`calendar-notes-web`](https://github.com/chooth13-pixel/calendar-notes-web), [`calendar-notes-infra`](https://github.com/chooth13-pixel/calendar-notes-infra) and [`calendar-notes-platform`](https://github.com/chooth13-pixel/calendar-notes-platform).
 
-Calendar Notes is a calendar web app that keeps its events in the browser and opens even when the server is off. This repo says what runs in its cluster (GitOps): the desired state, written with Kustomize, and a local pipeline that tests every change in a throwaway test stack before `main` moves. Nothing goes live until a signed tag names it, so the cluster only ever runs a set of versions that passed together.
+Calendar Notes is a date-only calendar web app: each event is a note on a day, with no times. It keeps its events in the browser and opens even when the server is off. This repo says what runs in its cluster (GitOps): the desired state, written with Kustomize, and a local pipeline that tests every change in a throwaway test stack before `main` moves. Nothing goes live until a signed tag names it, so the cluster only ever runs a set of versions that passed together.
 
 ```mermaid
 flowchart TD
@@ -21,7 +21,7 @@ flowchart TD
 - **Going live is one signed step:** `promote.sh` moves a signed `live` tag, the sync agent refuses one it can't trust, and a rollback is promoting an earlier release set.
 - **Runs on one machine:** the cluster, the image registry and every pipeline run locally with Docker and kind; nothing runs in the cloud.
 
-How this pipeline joins the app's own is in [How a change reaches the live app](https://github.com/chooth13-pixel/calendar-notes-docs/blob/main/explanation/architecture.md#how-a-change-reaches-the-live-app). What phase 1 taught, across all the repos, is on the [lessons page](https://github.com/chooth13-pixel/calendar-notes-docs/blob/main/explanation/lessons/01-offline.md).
+How this pipeline joins the app's own is in [How a change reaches the live app](https://github.com/chooth13-pixel/calendar-notes/blob/main/explanation/architecture.md#how-a-change-reaches-the-live-app). What phase 1 taught, across all the repos, is on the [lessons page](https://github.com/chooth13-pixel/calendar-notes/blob/main/explanation/lessons/01-offline.md).
 
 ## Contents
 
