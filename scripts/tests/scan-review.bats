@@ -44,10 +44,10 @@ setup() {
   assert_output '{"finding":"CVE-2026-1","severity":"HIGH","packages":["pkg:golang/golang.org/x/net@v0.62.0","pkg:golang/stdlib@v1.26.6"],"files":["bin/tool"],"fixed_in":["0.64.0","1.26.12"]}'
 }
 
-# GIVEN an image with a finding that has a title 
+# GIVEN an image with a finding that has a title
 # AND a description
 # WHEN the review runs
-# THEN the finding's entry has its title 
+# THEN the finding's entry has its title
 # AND description, right after its ID
 @test "given an image with a finding that has a title and a description, when the review runs, then the finding's entry has its title and description, right after its ID" {
   # Arrange

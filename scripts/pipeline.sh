@@ -3,7 +3,7 @@
 # The calendar-notes-gitops pipeline. Stages run fastest first, and a failing stage stops the run.
 #
 #   Branch check:        one run at a time: a run that finds another going fails. yq is there. The run is on a test branch (test/<name>), everything is committed, main has not moved past it, and every commit on the branch has a typed message (scripts/commit-message.sh).
-#   Desired-state check: the script tests pass, which fail when bats is missing. The scan exceptions match the decisions file (scripts/exceptions.sh --check). Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
+#   Desired-state check: the shell scripts pass ShellCheck and shfmt (scripts/shell-checks.sh), which fails when either is missing. The script tests pass, which fail when bats is missing. The scan exceptions match the decisions file (scripts/exceptions.sh --check). Every app is pinned with its own registry fingerprint, and the real stack's apps (prod/) and the test stack (test/) both build. base/ is built as part of both. It needs no cluster.
 #                        An app is any image named localhost:5001/calendar-notes-<app> in base/kustomization.yaml, such as calendar-notes-web. Everything else about an app follows from its name.
 #   Image scan:          each pinned app image and its test image, by their version, then every other image the real stack names, such as the log reader beside the web app, are scanned for known security problems. The report of each app image or test image whose scan fails is kept in security/failed-scans/, for the scan review, and the reports of the run before are cleared first. Then the Lighthouse image, which the integration run uses, is built from lighthouse/Dockerfile and scanned, stopping only on high and critical findings with a fix. The observability stack's images are scanned by calendar-notes-platform's own pipeline. High and critical findings stop the run, unless listed in .trivyignore.yaml with a reason and an end date, or stated not affected in vex.openvex.json, both written from security/exceptions.yaml. Lower findings are not shown; the image scanner in the cluster records them. It needs Trivy and the internet.
 #   Integration run:     every pinned app's end-to-end tests run in a fresh test stack, which is always wiped. They come from the app's test image, calendar-notes-<app>-e2e, at the same version as the app, which Docker starts on this machine, on the cluster's network. Before them, the test browsers' trust store is made from the https certificate and lent to every test container. Then, in another fresh test stack, the Lighthouse image checks the web app's load-time budget (lighthouse/web.json). It needs PIPELINE_KUBECONFIG, PIPELINE_CERTIFICATE and Docker.
@@ -23,12 +23,7 @@ set -uo pipefail
 readonly cliff="${CLIFF:-git-cliff}"
 
 # Reason: moving to the repo folder, one up from the folder this script lives in, makes it work from any folder.
-cd "$(dirname "$0")/.."
-
-# The registry's address and helpers, shared with promote.sh.
-source scripts/lib/registry.sh
-source scripts/lib/images.sh
-source scripts/lib/scan.sh
+cd "$(dirname "$0")/.." || exit 1
 
 readonly run_start=$SECONDS
 
@@ -40,6 +35,11 @@ readonly trivy="${TRIVY:-trivy}"
 
 # The yq to use, which reads the YAML that kustomize builds. YQ can name another one, such as a copy that is not on the PATH.
 readonly yq="${YQ:-yq}"
+
+# The registry's address and helpers, shared with promote.sh.
+source scripts/lib/registry.sh
+source scripts/lib/images.sh
+source scripts/lib/scan.sh
 
 # The allow list of reviewed findings whose risky code runs here, and the "not affected" statements for findings whose risky code never runs here.
 readonly allow_list=".trivyignore.yaml"
@@ -73,9 +73,9 @@ readonly images_file="$lock_dir/scanned-images"
 # Reason: the browsers then trust the test stack rather than skip the warning, as service workers need, and the test images themselves never need the certificate or a tool to add it.
 readonly trust_store="$lock_dir/trust-store"
 
-
 # The branch this run checks. Only a test branch can run, and only a test branch moves main.
-readonly branch="$(git branch --show-current)"
+branch="$(git branch --show-current)"
+readonly branch
 
 ## Stages and steps
 
@@ -176,7 +176,9 @@ clear_stale_lock() {
 claim_lock() {
   local lock=$1
   clear_stale_lock "$lock"
-  mkdir "$lock" 2> /dev/null || { echo "Another pipeline run is going. Try again when it ends."; return 1; }
+  mkdir "$lock" 2> /dev/null || {
+    echo "Another pipeline run is going. Try again when it ends."; return 1
+  }
   echo $$ > "$lock/pid"
 }
 
@@ -185,7 +187,9 @@ claim_lock() {
 # check_pinned_fingerprints: fails unless every app in base/kustomization.yaml is pinned with its own registry fingerprint, a "digest: sha256:<64 hex characters>" line, so every stack runs exactly the build that passed, and names each app that is not. A version alone can name another build on a node that holds an older image under the same version. It also fails when no app is pinned at all.
 check_pinned_fingerprints() {
   local missing
-  [ -n "$(pinned_apps)" ] || { echo "base/kustomization.yaml pins no app (no localhost:5001/calendar-notes-<app> image)."; return 1; }
+  [ -n "$(pinned_apps)" ] || {
+    echo "base/kustomization.yaml pins no app (no localhost:5001/calendar-notes-<app> image)."; return 1
+  }
   missing=$(pinned_apps | grep -Ev ' sha256:[0-9a-f]{64}$' | cut -d ' ' -f 1 | paste -sd ',' - | sed 's/,/, /g')
   [ -z "$missing" ] && echo "Every app has its fingerprint." && return 0
   echo "base/kustomization.yaml pins these apps without their registry fingerprint: $missing. Pin app versions with pin.sh, which writes both."; return 1
@@ -206,8 +210,13 @@ build_stack() {
 list_images() {
   local third_party
   third_party=$(third_party_images) || return 1
-  [ -n "$third_party" ] || { echo "No third-party images found in prod/."; return 1; }
-  { app_images || return 1; printf '%s\n' "$third_party"; } > "$images_file" || return 1
+  [ -n "$third_party" ] || {
+    echo "No third-party images found in prod/."; return 1
+  }
+  {
+    app_images || return 1
+    printf '%s\n' "$third_party"
+  } > "$images_file" || return 1
   cat "$images_file"
 }
 
@@ -230,7 +239,10 @@ keep_report() {
 check_findings() {
   local image result=0
   while read -r image; do
-    image_findings "$image" --exit-code 1 --ignorefile "$allow_list" --vex "$vex_file" || { result=1; keep_report "$image"; }
+    image_findings "$image" --exit-code 1 --ignorefile "$allow_list" --vex "$vex_file" || {
+      result=1
+      keep_report "$image"
+    }
   done < "$images_file"
   return "$result"
 }
@@ -284,7 +296,9 @@ make_trust_store() {
 show_apps() {
   local apps
   apps=$(pinned_apps)
-  [ -n "$apps" ] || { echo "No app is pinned in base/kustomization.yaml."; return 1; }
+  [ -n "$apps" ] || {
+    echo "No app is pinned in base/kustomization.yaml."; return 1
+  }
   awk '{ print "Testing " $1 " version " $2 "." }' <<< "$apps"
 }
 
@@ -300,7 +314,8 @@ note_pulled_image() {
 # Reason: the test image runs as root, so the trust store is mounted where root's browser looks. "--init" passes Ctrl-C on to the tests, and "--ipc=host" gives the browser the shared memory it needs.
 # Use it as: run_tests "<app>" "<version>"
 run_tests() {
-  local app=$1 version=$2 image="$registry/$app_prefix$app-e2e:$version"
+  local app=$1 version=$2
+  local image="$registry/$app_prefix$app-e2e:$version"
   note_pulled_image "$image"
   ./scripts/test-stack.sh "$docker" run --rm --init --ipc=host --network "$cluster_network" -v "$trust_store:/root/.pki/nssdb" -e BASE_URL="$test_address" "$image"
 }
@@ -320,8 +335,8 @@ run_tests_marked() {
 # Reason: "< /dev/null" keeps the tests from reading the list of apps the loop reads.
 # Use it as: test_apps "<stage name>"
 test_apps() {
-  local stage_name=$1 app version fingerprint
-  while read -r app version fingerprint; do
+  local stage_name=$1 app version
+  while read -r app version _; do
     step "$stage_name" "Run the $app tests in the test stack" run_tests_marked "$app" "$version" < /dev/null
   done <<< "$(pinned_apps)"
 }
@@ -351,7 +366,7 @@ app_changed() {
 next_config_count() {
   local version=$1 highest
   highest=$(git tag --list "release/$version+config.*" | sed -nE 's#^release/.*\+config\.([0-9]+)$#\1#p' | sort -n | tail -n 1)
-  echo $(( ${highest:-0} + 1 ))
+  echo $((${highest:-0} + 1))
 }
 
 # release_name: prints this run's release set name: the web version, such as 1.0.3, or the web version with the next config count, such as 1.0.3+config.2, when that web version already has a release set. It prints nothing when no web version is pinned.
@@ -370,7 +385,9 @@ release_name() {
 # Use it as: show_release_name "<name>"
 show_release_name() {
   local name=$1
-  [ -n "$name" ] || { echo "No release set name could be worked out: base/kustomization.yaml pins no web version."; return 1; }
+  [ -n "$name" ] || {
+    echo "No release set name could be worked out: base/kustomization.yaml pins no web version."; return 1
+  }
   echo "This run's release set: release/$name"
 }
 
@@ -481,7 +498,7 @@ released_versions() {
 # Use it as: is_released "<app>" "<version>"
 is_released() {
   local app=$1 version=$2
-  released_versions "$app" | grep -qxF "$version"
+  grep -qxF "$version" <<< "$(released_versions "$app")"
 }
 
 # app_label: prints the app's name with its first letter in capitals, such as "Web" for web, as the image lines start with it. "tr" does it, because older bash can't change case by itself.
@@ -530,7 +547,9 @@ keep_or_mark() {
 # Use it as: pick_failed_images "<app>" "<version>"
 pick_failed_images() {
   local app=$1 version=$2
-  is_released "$app" "$version" && { echo "$app version $version failed, but a release set names it, so its images stay."; return 0; }
+  is_released "$app" "$version" && {
+    echo "$app version $version failed, but a release set names it, so its images stay."; return 0
+  }
   keep_or_mark "$app" "$version" "$(app_label "$app") image" "$app_prefix$app"
   keep_or_mark "$app" "$version" "$(app_label "$app") e2e image" "$app_prefix$app-e2e"
 }
@@ -541,7 +560,9 @@ pick_images() {
   local app version
   # ": >" empties the file, or creates it when it doesn't exist yet.
   : > "$removal_file"
-  [ -s "$failed_mark" ] || { echo "No app version failed in this run, so nothing is removed."; return 0; }
+  [ -s "$failed_mark" ] || {
+    echo "No app version failed in this run, so nothing is removed."; return 0
+  }
   while read -r app version; do pick_failed_images "$app" "$version"; done < "$failed_mark"
 }
 
@@ -561,7 +582,9 @@ remove_images() {
 # remove_pulled_images: removes from this machine's Docker each test image this run fetched from the registry, and names each copy Docker can't remove, which stays. It never fails the run, and the registry keeps every image.
 remove_pulled_images() {
   local image
-  [ -s "$pulled_file" ] || { echo "This run fetched no test image, so none is removed from this machine."; return 0; }
+  [ -s "$pulled_file" ] || {
+    echo "This run fetched no test image, so none is removed from this machine."; return 0
+  }
   while read -r image; do
     if "$docker" image rm "$image" > /dev/null; then
       echo "Removed the local copy $image."
@@ -574,7 +597,9 @@ remove_pulled_images() {
 
 # collect_garbage: frees the disk space of a removed image, when one was removed.
 collect_garbage() {
-  [ -s "$removal_file" ] || { echo "Nothing was removed, so there is no disk space to free."; return 0; }
+  [ -s "$removal_file" ] || {
+    echo "Nothing was removed, so there is no disk space to free."; return 0
+  }
   registry_free_space
 }
 
@@ -594,7 +619,7 @@ mark_test_version() {
 # Reason: image cleanup runs in a subshell "( )", so a failure in it ends only the subshell, and the rest still runs.
 finish_failed_run() {
   mark_test_version
-  ( run_stage "Image cleanup" image_cleanup )
+  (run_stage "Image cleanup" image_cleanup)
   printf '\n%s\n' "Pipeline failed or was stopped ($((SECONDS - run_start))s). See the FAILED line above, if any."
 }
 
@@ -631,6 +656,7 @@ branch_check() {
 # Use it as: run_stage "<name>" desired_state_check
 desired_state_check() {
   local stage_name=$1
+  step "$stage_name" "Lint and layout check of the shell scripts" env REQUIRE_SHELL_TOOLS=1 ./scripts/shell-checks.sh
   step "$stage_name" "Script tests" env REQUIRE_BATS=1 ./scripts/script-tests.sh
   step "$stage_name" "Check the scan exceptions match the decisions" ./scripts/exceptions.sh --check
   step "$stage_name" "Check every app is pinned with its fingerprint" check_pinned_fingerprints
@@ -664,7 +690,9 @@ integration_run() {
 release_set() {
   local stage_name=$1 released
   released=$(release_of_commit)
-  [ -z "$released" ] || { echo "This commit already has release set $released. No new set is made."; return 0; }
+  [ -z "$released" ] || {
+    echo "This commit already has release set $released. No new set is made."; return 0
+  }
   if app_changed; then
     record_new_set "$stage_name" "$(release_name "$(web_version)")"
   else

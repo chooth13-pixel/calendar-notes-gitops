@@ -146,7 +146,7 @@ setup() {
   run grep --line-number "^docker run " "$FAKE_LOG"
   assert_success
   local tests_line=${output%%:*}
-  (( image_line < tests_line && test_image_line < tests_line ))
+  ((image_line < tests_line && test_image_line < tests_line))
 }
 
 # GIVEN a test branch pinning web 0.2.1

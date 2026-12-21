@@ -1,5 +1,7 @@
+# shellcheck shell=bash
 # The images the real stack names, shared by pipeline.sh and scan-review.sh.
 # Source it from the repo folder, after setting kubectl and yq to the tools to use, and after sourcing scripts/lib/registry.sh.
+: "${kubectl:?}" "${yq:?}" "${registry:?}" "${app_prefix:?}"
 
 # image_names: reads built YAML and prints the value of every "image" key, one per line. Only text values count, because a chart setting can name an image with nested fields instead.
 # Use it as: "$kubectl" kustomize <folder> | image_names
@@ -18,6 +20,6 @@ third_party_images() {
 app_images() {
   local images
   images=$("$kubectl" kustomize prod | image_names) || return 1
-  sed -nE "s#^($registry/$app_prefix[^:@]+):([^@]+)(@.+)?\$#\1 \2#p" <<< "$images" | sort -u \
+  sed -nE "s#^($registry/${app_prefix}[^:@]+):([^@]+)(@.+)?\$#\1 \2#p" <<< "$images" | sort -u \
     | awk '{ print $1 ":" $2; print $1 "-e2e:" $2 }'
 }

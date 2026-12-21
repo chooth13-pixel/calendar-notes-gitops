@@ -17,7 +17,7 @@
 set -uo pipefail
 
 # Reason: moving to the repo folder, one up from the folder this script lives in, makes "test" always mean this repo's test/ folder.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 # The kubectl to use. KUBECTL can name another one, such as a copy that is not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
@@ -57,8 +57,7 @@ check_address() {
 # wait_for_address: tries the test address once a second, for up to 30 seconds.
 # Reason: the cluster says the apps are up a few seconds before the address reaches them, so a command started straight away would fail.
 wait_for_address() {
-  local try
-  for try in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     check_address && return 0
     sleep 1
   done

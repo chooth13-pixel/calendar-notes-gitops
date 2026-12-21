@@ -7,11 +7,19 @@ echo "docker $*" >> "$FAKE_LOG"
 if [ "$1" = "run" ]; then
   case "$*" in *certutil*) exit "${FAKE_TRUST_STORE_RESULT:-0}" ;; esac
   case "$*" in *calendar-notes-lighthouse*) exit "${FAKE_BUDGET_RESULT:-0}" ;; esac
-  [ -z "${FAKE_E2E_INTERRUPT:-}" ] || { kill -INT "$(cat "$TMPDIR/calendar-notes-integration.lock/pid")"; exit 130; }
+  [ -z "${FAKE_E2E_INTERRUPT:-}" ] || {
+    kill -INT "$(cat "$TMPDIR/calendar-notes-integration.lock/pid")"; exit 130
+  }
   exit "${FAKE_E2E_RESULT:-0}"
 fi
-[ "$1 $2" = "image inspect" ] && { [[ " ${FAKE_LOCAL_IMAGES:-} " == *" $3 "* ]]; exit; }
-[ "$1 $2" = "image rm" ] && { [ "${FAKE_IMAGE_RM_RESULT:-0}" = 0 ] || echo "image rm error line" >&2; exit "${FAKE_IMAGE_RM_RESULT:-0}"; }
+[ "$1 $2" = "image inspect" ] && {
+  [[ " ${FAKE_LOCAL_IMAGES:-} " == *" $3 "* ]]; exit
+}
+[ "$1 $2" = "image rm" ] && {
+  [ "${FAKE_IMAGE_RM_RESULT:-0}" = 0 ] || echo "image rm error line" >&2; exit "${FAKE_IMAGE_RM_RESULT:-0}"
+}
 [ "$1" = "exec" ] && echo "garbage-collect log line" >&2 && exit "${FAKE_GC_RESULT:-0}"
-[ "$1" = "restart" ] && { [ "${FAKE_RESTART_RESULT:-0}" = 0 ] || echo "restart error line" >&2; exit "${FAKE_RESTART_RESULT:-0}"; }
+[ "$1" = "restart" ] && {
+  [ "${FAKE_RESTART_RESULT:-0}" = 0 ] || echo "restart error line" >&2; exit "${FAKE_RESTART_RESULT:-0}"
+}
 exit 0

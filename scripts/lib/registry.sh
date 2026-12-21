@@ -7,6 +7,8 @@
 
 # The local image registry, the start of every app's repository name in it, and the container it runs in. An app's image is calendar-notes-<app>, and its test image calendar-notes-<app>-e2e.
 readonly registry="localhost:5001"
+# Reason: ShellCheck reads this file on its own, and only the scripts that source it use app_prefix.
+# shellcheck disable=SC2034
 readonly app_prefix="calendar-notes-"
 readonly registry_container="calendar-notes-registry"
 
@@ -35,7 +37,9 @@ registry_fingerprint() {
 # Use it as: registry_remove "<repository>" "<fingerprint>"
 registry_remove() {
   local repository=$1 digest=$2
-  curl -sf -X DELETE "http://$registry/v2/$repository/manifests/$digest" > /dev/null || { echo "Could not remove $repository image $digest."; return 1; }
+  curl -sf -X DELETE "http://$registry/v2/$repository/manifests/$digest" > /dev/null || {
+    echo "Could not remove $repository image $digest."; return 1
+  }
   echo "Removed $repository image $digest."
 }
 
@@ -43,7 +47,9 @@ registry_remove() {
 # Use it as: registry_remove_name "<repository>" "<version>"
 registry_remove_name() {
   local repository=$1 version=$2
-  curl -sf -X DELETE "http://$registry/v2/$repository/manifests/$version" > /dev/null || { echo "Could not remove the name $repository:$version."; return 1; }
+  curl -sf -X DELETE "http://$registry/v2/$repository/manifests/$version" > /dev/null || {
+    echo "Could not remove the name $repository:$version."; return 1
+  }
   echo "Removed the name $repository:$version. Its image stays."
 }
 
@@ -52,9 +58,15 @@ registry_remove_name() {
 # Reason: the registry logs every layer it looks at, so its log is shown only when it fails.
 registry_free_space() {
   local log
-  log=$("$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml 2>&1) || { printf '%s\n' "$log"; echo "Could not free the disk space."; return 1; }
+  log=$("$docker" exec "$registry_container" registry garbage-collect /etc/distribution/config.yml 2>&1) || {
+    printf '%s\n' "$log"
+    echo "Could not free the disk space."; return 1
+  }
   echo "Disk space freed."
   # Reason: the running registry keeps the removed layers in its memory, so a later push of the same image would skip uploading them and the image would fail to pull; a restart clears that memory.
-  log=$("$docker" restart "$registry_container" 2>&1) || { printf '%s\n' "$log"; echo "Could not restart the registry."; return 1; }
+  log=$("$docker" restart "$registry_container" 2>&1) || {
+    printf '%s\n' "$log"
+    echo "Could not restart the registry."; return 1
+  }
   echo "Registry restarted."
 }

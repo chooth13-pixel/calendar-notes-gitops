@@ -14,7 +14,7 @@ setup() {
 # WHEN the generator runs
 # THEN the VEX file has a statement naming the image as Trivy names it
 # AND the package
-# AND the justification 
+# AND the justification
 # AND the reason
 @test "given a not-affected entry for a Docker Hub official image's system package, when the generator runs, then the VEX file has a statement naming the image as Trivy names it, the package, the justification and the reason" {
   # Arrange
@@ -51,7 +51,7 @@ setup() {
 # GIVEN an accepted entry in a program's own library
 # AND an accepted entry in a system package
 # WHEN the generator runs
-# THEN the allow list names the first by its file 
+# THEN the allow list names the first by its file
 # AND the second by its package
 # AND each with its reason and end date
 @test "given an accepted entry in a program's own library and an accepted entry in a system package, when the generator runs, then the allow list names the first by its file and the second by its package, each with its reason and end date" {

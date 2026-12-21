@@ -19,7 +19,8 @@ readonly yq="${YQ:-yq}"
 readonly decisions="security/exceptions.yaml"
 readonly allow_list=".trivyignore.yaml"
 readonly vex_file="vex.openvex.json"
-readonly work_dir="$(mktemp -d)"
+work_dir="$(mktemp -d)"
+readonly work_dir
 
 readonly allow_list_guide='Made by ./scripts/exceptions.sh from security/exceptions.yaml: edit that file, not this one.
 The allow list of the third-party image scan: high or critical findings whose risky code does run here, reviewed and accepted for now. Trivy skips each one until its end date, after which it stops the run again. Each entry names the files in the image (paths) for a program'"'"'s own libraries, or the packages (purls) for system packages, so the same finding elsewhere still stops the run.'

@@ -10,7 +10,7 @@ if [[ "$*" == *lastAppliedRevision* ]]; then
   echo "live@sha1:$applied"
 fi
 [[ "$*" == "kustomize prod" ]] && printf 'containers:\n  - name: log-reader\n    image: "quay.io/example/tool:1.0"\n'
-if [[ "$*" == "kustomize base" || ( "$*" == "kustomize prod" && -f base/kustomization.yaml ) ]]; then
+if [[ "$*" == "kustomize base" || ("$*" == "kustomize prod" && -f base/kustomization.yaml) ]]; then
   field() { sed -nE "s/^[[:space:]-]*$1:[[:space:]]*//p" base/kustomization.yaml | head -n 1; }
   digest=$(field digest)
   echo "  - image: $(field name):$(field newTag)${digest:+@$digest}"

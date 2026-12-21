@@ -20,7 +20,7 @@
 set -uo pipefail
 
 # Reason: moving to the repo folder, one up from the folder this script lives in, makes it work from any folder.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 # The registry's address and helpers, shared with pipeline.sh.
 source scripts/lib/registry.sh
@@ -51,7 +51,8 @@ readonly live_tag="live"
 readonly release="${1:-}"
 
 # The commit the release set is on, or nothing when it is not a release set tag.
-readonly release_commit="$(git rev-parse --verify --quiet "refs/tags/$release^{commit}")"
+release_commit="$(git rev-parse --verify --quiet "refs/tags/$release^{commit}")"
+readonly release_commit
 
 ## Steps
 
@@ -104,7 +105,7 @@ is_major_move() {
   live_major=$(web_major "$(get_web_version "$live_version")")
   target_major=$(web_major "$(get_web_version "$release_version")")
   [[ -n "$live_major" && -n "$target_major" ]] || return 1
-  case $direction in up) (( target_major > live_major )) ;; down) (( target_major < live_major )) ;; *) (( target_major == live_major )) ;; esac
+  case $direction in up) ((target_major > live_major)) ;; down) ((target_major < live_major)) ;; *) ((target_major == live_major)) ;; esac
 }
 
 # is_new_major: succeeds when the release set's web major is above the live set's.
@@ -132,8 +133,12 @@ check_yq() {
 # Use it as: check_release "<release set>" "<its commit>"
 check_release() {
   local release_version=$1 target=$2
-  [ -n "$release_version" ] || { echo "Name the release set to promote, as in ./scripts/promote.sh release/<version>. git tag --list 'release/*' lists them."; return 1; }
-  [[ "$release_version" == release/* && -n "$target" ]] && { echo "Release set to promote: $release_version."; return 0; }
+  [ -n "$release_version" ] || {
+    echo "Name the release set to promote, as in ./scripts/promote.sh release/<version>. git tag --list 'release/*' lists them."; return 1
+  }
+  [[ "$release_version" == release/* && -n "$target" ]] && {
+    echo "Release set to promote: $release_version."; return 0
+  }
   echo "$release_version is not a release set. git tag --list 'release/*' lists them."
   return 1
 }
@@ -153,9 +158,13 @@ check_supported() {
 check_not_rejected() {
   local release_version=$1 version mark reason
   version=$(get_web_version "$release_version")
-  [ -n "$version" ] || { echo "$release_version names no web version, so no rejected mark applies."; return 0; }
+  [ -n "$version" ] || {
+    echo "$release_version names no web version, so no rejected mark applies."; return 0
+  }
   mark="rejected/$version"
-  git rev-parse --verify --quiet "refs/tags/$mark" > /dev/null || { echo "$release_version holds web $version, which is not rejected."; return 0; }
+  git rev-parse --verify --quiet "refs/tags/$mark" > /dev/null || {
+    echo "$release_version holds web $version, which is not rejected."; return 0
+  }
   reason=$(git tag --list "$mark" --format='%(contents:subject)')
   echo "$release_version holds web $version, which is rejected ($mark): ${reason:-no reason given}. A release set that holds a rejected web version is never promoted. git tag --list 'rejected/*' -n1 lists the marks."
   return 1
@@ -198,7 +207,9 @@ check_live_tag() {
 
 # show_live: prints the release set running now with its versions, and checks the local tag against it.
 show_live() {
-  [ -n "$live_commit" ] || { echo "Nothing applied yet."; return 0; }
+  [ -n "$live_commit" ] || {
+    echo "Nothing applied yet."; return 0
+  }
   [ -z "$live_version" ] || echo "Live now: $live_version ($(get_versions "$live_version"))."
   [ -n "$live_version" ] || echo "Live now: commit ${live_commit:0:7}, no release set (versions not recorded)."
   check_live_tag "$live_commit"
@@ -225,7 +236,9 @@ show_before() {
 check_major_wall() {
   local release_version=$1 live_web
   live_web=$(get_web_version "$live_version")
-  is_major_move "$release_version" down || { echo "$release_version is not below the live web major (web ${live_web:-not known})."; return 0; }
+  is_major_move "$release_version" down || {
+    echo "$release_version is not below the live web major (web ${live_web:-not known})."; return 0
+  }
   echo "$release_version holds web $(get_web_version "$release_version"), below the live web major $(web_major "$live_web") (web $live_web). A web major is one-way, so it is never promoted back."
   return 1
 }
@@ -255,7 +268,9 @@ confirm() {
 
 # check_signing_key: fails unless git has a signing key set, which the live tag is signed with.
 check_signing_key() {
-  git config --get user.signingkey > /dev/null && { echo "A signing key is set."; return 0; }
+  git config --get user.signingkey > /dev/null && {
+    echo "A signing key is set."; return 0
+  }
   echo "No signing key is set. Set user.signingkey (and gpg.format ssh) in this repo, then promote again."
   return 1
 }
@@ -264,7 +279,9 @@ check_signing_key() {
 # Use it as: sign_tag "<release set>" "<commit>"
 sign_tag() {
   local release_version=$1 commit=$2
-  git tag -s -f "$live_tag" "$commit" -m "Promote $release_version" > /dev/null || { echo "The signed \"$live_tag\" tag could not be made. Check the signing key, then promote again."; return 1; }
+  git tag -s -f "$live_tag" "$commit" -m "Promote $release_version" > /dev/null || {
+    echo "The signed \"$live_tag\" tag could not be made. Check the signing key, then promote again."; return 1
+  }
   echo "The signed \"$live_tag\" tag is on $release_version."
 }
 
@@ -272,7 +289,9 @@ sign_tag() {
 # Use it as: push_tag "<release set>"
 push_tag() {
   local release_version=$1
-  git push -f "$remote" "refs/tags/$live_tag" || { echo "The local \"$live_tag\" tag moved, but the push failed. Run git push -f $remote refs/tags/$live_tag by hand."; return 1; }
+  git push -f "$remote" "refs/tags/$live_tag" || {
+    echo "The local \"$live_tag\" tag moved, but the push failed. Run git push -f $remote refs/tags/$live_tag by hand."; return 1
+  }
   echo "The \"$live_tag\" tag on $remote is on $release_version."
 }
 
@@ -287,7 +306,9 @@ fetch_live_tag() {
 # Use it as: or_put_back <command> <arguments>
 or_put_back() {
   "$@" && return 0
-  [ -n "$live_version" ] || { echo "Nothing was live before this promotion as a release set, so there is no set to put back."; return 1; }
+  [ -n "$live_version" ] || {
+    echo "Nothing was live before this promotion as a release set, so there is no set to put back."; return 1
+  }
   echo "$live_version was live before this promotion. To put it back, promote it again: ./scripts/promote.sh $live_version"
   return 1
 }
@@ -302,7 +323,9 @@ apply_now() {
 check_applied() {
   local release_version=$1 target=$2 applied
   applied=$(applied_commit)
-  [[ "$applied" == "$target" ]] && { echo "$release_version is live."; return 0; }
+  [[ "$applied" == "$target" ]] && {
+    echo "$release_version is live."; return 0
+  }
   echo "The sync agent last applied ${applied:-nothing}, not $release_version."; return 1
 }
 
@@ -311,8 +334,10 @@ check_applied() {
 tag_promoted() {
   local version=$1 commit=$2 newest next
   newest=$(promotion_tags | head -n 1)
-  next=$(( ${newest#promoted/} + 1 ))
-  git tag -a "promoted/$next" -m "$version" "$commit" > /dev/null || { echo "The promotion could not be recorded as promoted/$next."; return 1; }
+  next=$((${newest#promoted/} + 1))
+  git tag -a "promoted/$next" -m "$version" "$commit" > /dev/null || {
+    echo "The promotion could not be recorded as promoted/$next."; return 1
+  }
   echo "Recorded as promoted/$next."
 }
 
@@ -324,7 +349,7 @@ older_major_fingerprints() {
   local repository=$1 major=$2 version
   while read -r version; do
     [[ "$version" =~ ^[0-9]+\. ]] || continue
-    (( $(web_major "$version") < major )) || continue
+    (($(web_major "$version") < major)) || continue
     registry_fingerprint "$repository" "$version"
   done < <(registry_versions "$repository") | sort -u
 }
@@ -339,7 +364,9 @@ remove_older_major() {
       if registry_remove "$repository" "$digest"; then removed=yes; else result=1; fi
     done < <(older_major_fingerprints "$repository" "$major")
   done
-  [ -n "$removed" ] || { echo "No web image below major $major is left in the registry."; return "$result"; }
+  [ -n "$removed" ] || {
+    echo "No web image below major $major is left in the registry."; return "$result"
+  }
   registry_free_space || result=1
   return "$result"
 }
@@ -364,11 +391,17 @@ offer_pin() {
   local release_version=$1 web_version fingerprint answer="" result
   web_version=$(get_web_version "$release_version")
   fingerprint=$(get_fingerprint "$release_commit")
-  [[ -n "$web_version" && -n "$fingerprint" ]] || { echo "$release_version records no web version and fingerprint, so there is nothing to pin."; return 0; }
-  [ "$web_version" != "$(main_web_version)" ] || { echo "main already pins web $web_version."; return 0; }
+  [[ -n "$web_version" && -n "$fingerprint" ]] || {
+    echo "$release_version records no web version and fingerprint, so there is nothing to pin."; return 0
+  }
+  [ "$web_version" != "$(main_web_version)" ] || {
+    echo "main already pins web $web_version."; return 0
+  }
   echo "If web $(get_web_version "$live_version") was at fault, mark it rejected first (see README.md, Reject a web version)."
   read -r -p "Pin web $web_version on main through pin.sh, so later changes are tested with it? [y/N] " answer || true
-  [[ "$answer" == [yY] ]] || { echo "Not pinned. main still pins web $(main_web_version)."; return 0; }
+  [[ "$answer" == [yY] ]] || {
+    echo "Not pinned. main still pins web $(main_web_version)."; return 0
+  }
   ./scripts/pin.sh web "$web_version" "$fingerprint" "$(printf 'Web image: Existing image reused (no cleanup needed)\nWeb e2e image: Existing image reused (no cleanup needed)')"
   result=$?
   [ "$result" -ne 1 ]
@@ -436,8 +469,10 @@ rollback_stage() {
 trap 'exit 130' INT
 
 # The live release set and its commit, read from the cluster once, before the promotion, so every later step compares with the set this promotion replaces. Both are empty when nothing is applied yet.
-readonly live_commit="$(applied_commit)"
-readonly live_version="$(release_on "$live_commit")"
+live_commit="$(applied_commit)"
+readonly live_commit
+live_version="$(release_on "$live_commit")"
+readonly live_version
 
 run_stage "Release set" release_set_check
 run_stage "What's live" whats_live

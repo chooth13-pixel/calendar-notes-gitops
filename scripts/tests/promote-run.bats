@@ -40,7 +40,8 @@ setup() {
   # Arrange
   pin_on_main 1.0.0
   set_app_release_set 1.0.0 1.0.0
-  export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  export FAKE_APPLIED_COMMIT
 
   # Act
   run "$GITOPS/scripts/promote.sh" release/1.0.0 <<< "y"
@@ -84,7 +85,8 @@ setup() {
   set_app_release_set 1.0.1 1.0.1
   set_promotion 1 release/1.0.0
   set_promotion 2 release/1.0.1
-  export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  export FAKE_APPLIED_COMMIT
 
   # Act
   run "$GITOPS/scripts/promote.sh" release/1.0.1 <<< "n"
@@ -106,7 +108,8 @@ setup() {
   set_promotion 1 release/1.0.0
   set_promotion 2 release/1.0.1
   set_promotion 3 release/1.0.1
-  export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  export FAKE_APPLIED_COMMIT
 
   # Act
   run "$GITOPS/scripts/promote.sh" release/1.0.1 <<< "n"
@@ -192,7 +195,8 @@ setup() {
   set_release_set 0.2.53 0.3.1
   pin_on_main 1.0.0
   set_app_release_set 1.0.0 1.0.0
-  export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse HEAD)
+  export FAKE_APPLIED_COMMIT
 
   # Act
   run "$GITOPS/scripts/promote.sh" release/0.2.53 <<< "y"

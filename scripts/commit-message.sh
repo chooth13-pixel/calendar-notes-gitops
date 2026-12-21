@@ -54,6 +54,8 @@ check_range() {
 
 case ${1:-} in
   --range) check_range "${2:?Give the range, such as main..HEAD.}" ;;
-  "") echo "Use it as: scripts/commit-message.sh <file holding the message>, or --range <range>" >&2; exit 2 ;;
+  "")
+    echo "Use it as: scripts/commit-message.sh <file holding the message>, or --range <range>" >&2; exit 2
+    ;;
   *) check_file "$1" ;;
 esac

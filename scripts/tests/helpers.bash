@@ -26,7 +26,7 @@ isolate_git() {
 # Use it as: make_fake_start_pipeline "<file>"
 make_fake_start_pipeline() {
   local file=$1
-  cat > "$file" <<'SCRIPT'
+  cat > "$file" << 'SCRIPT'
 #!/usr/bin/env bash
 echo "start-pipeline on $(git branch --show-current)" >> "$FAKE_LOG"
 [ -z "${FAKE_PIPELINE_FAILED:-}" ] || echo "FAILED: $FAKE_PIPELINE_FAILED"
@@ -35,7 +35,7 @@ SCRIPT
   chmod +x "$file"
 }
 
-# make_gitops_repo: makes a throwaway gitops repo with a copy of the seven scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to, and an empty decisions file with the exception files written from it lets the exceptions check pass.
+# make_gitops_repo: makes a throwaway gitops repo with a copy of the seven scripts and their shared scripts/lib/, its .gitignore, a mock scripts/script-tests.sh and scripts/shell-checks.sh, and small base/, prod/ and test/ folders pinning web version 0.1.0 with a fingerprint, on main with one commit. The mock script-tests.sh records its call and passes, so a test run never starts the script tests inside itself. Its scripts/commit-message.sh is a mock too, which records its call and passes, so the tests' own commit messages need no type. A CHANGELOG.md with only its title gives the changelog step a file to add to, and an empty decisions file with the exception files written from it lets the exceptions check pass.
 # Use it as: make_gitops_repo "<folder>"
 make_gitops_repo() {
   local dir=$1 source="$BATS_TEST_DIRNAME/../.."
@@ -46,6 +46,8 @@ make_gitops_repo() {
   cp -R "$source/scripts/lib" "$dir/scripts/"
   printf '#!/usr/bin/env bash\necho "script-tests.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/script-tests.sh"
   chmod +x "$dir/scripts/script-tests.sh"
+  printf '#!/usr/bin/env bash\necho "shell-checks.sh" >> "$FAKE_LOG"\n' > "$dir/scripts/shell-checks.sh"
+  chmod +x "$dir/scripts/shell-checks.sh"
   printf '#!/usr/bin/env bash\necho "commit-message.sh $*" >> "$FAKE_LOG"\n' > "$dir/scripts/commit-message.sh"
   chmod +x "$dir/scripts/commit-message.sh"
   printf '# Changelog\n' > "$dir/CHANGELOG.md"
@@ -129,8 +131,10 @@ set_promotion() {
 # stub_live: sets the commit the mock kubectl reports as applied before the promotion's sync, and the one it reports after it.
 # Use it as: stub_live "<release set live before>" "<release set promoted>"
 stub_live() {
-  export FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse "$1^{commit}")
-  export FAKE_SYNCED_COMMIT=$(git -C "$GITOPS" rev-parse "$2^{commit}")
+  FAKE_APPLIED_COMMIT=$(git -C "$GITOPS" rev-parse "$1^{commit}")
+  export FAKE_APPLIED_COMMIT
+  FAKE_SYNCED_COMMIT=$(git -C "$GITOPS" rev-parse "$2^{commit}")
+  export FAKE_SYNCED_COMMIT
 }
 
 # stub_registry_versions: sets the versions the mock registry holds for every repository, as a space-separated list.
@@ -138,7 +142,6 @@ stub_live() {
 stub_registry_versions() {
   export FAKE_REGISTRY_VERSIONS=$1
 }
-
 
 # set_test_branch: makes a test branch from main in the throwaway gitops repo, and commits a pinned web version on it, as the web pipeline does: "chore: pin web version <version>" with the image line in the message.
 # Use it as: set_test_branch "<web version>" "<image line>"

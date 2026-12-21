@@ -20,9 +20,10 @@ readonly trivy="${TRIVY:-trivy}"
 readonly yq="${YQ:-yq}"
 
 readonly decisions="security/exceptions.yaml"
-readonly work_dir="$(mktemp -d)"
+work_dir="$(mktemp -d)"
+readonly work_dir
 
-IFS= read -r -d '' decisions_guide <<'GUIDE'
+IFS= read -r -d '' decisions_guide << 'GUIDE'
 The scan review decisions: one entry per high or critical finding, grouped by image. ./scripts/scan-review.sh adds and drops entries and fills in the scan fields; a person fills in the decision fields; ./scripts/exceptions.sh then writes the exception files from the decided entries.
 
 Scan fields:
@@ -70,7 +71,9 @@ check_tools() {
 list_images() {
   local images
   images=$(third_party_images) || return 1
-  [ -n "$images" ] || { echo "No third-party images found in prod/." >&2; return 1; }
+  [ -n "$images" ] || {
+    echo "No third-party images found in prod/." >&2; return 1
+  }
   app_images || return 1
   printf '%s\n' "$images"
 }
@@ -91,7 +94,9 @@ kept_report() {
   local repository=${1%:*} report
   for report in "$kept_reports"/*.json; do
     [ -f "$report" ] || continue
-    [ "$("$yq" -p json -o yaml '.ArtifactName | sub(":[^:/]*$"; "")' "$report")" = "$repository" ] && { echo "$report"; return 0; }
+    [ "$("$yq" -p json -o yaml '.ArtifactName | sub(":[^:/]*$"; "")' "$report")" = "$repository" ] && {
+      echo "$report"; return 0
+    }
   done
   return 0
 }
