@@ -1,5 +1,3 @@
-# The test stack's route: the shared https Gateway, which calendar-notes-platform installs with Traefik, sends every request on its websecure-test entrance, localhost:8081 and the pipelines' test address, to the test web app.
-# Reason: the proxy handles https and the certificate, so the web app itself stays plain http inside the cluster.
 # Reason: it names its entrance, so it never joins another one, such as the real stack's.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

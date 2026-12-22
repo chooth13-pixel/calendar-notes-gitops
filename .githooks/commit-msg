@@ -1,3 +1,2 @@
 #!/bin/sh
-# Refuses a commit message without a Conventional Commits type, so the history and the changelog stay grouped by type (see README.md, Commit messages).
 exec scripts/commit-message.sh "$1"

@@ -1,6 +1,4 @@
-# The real stack's route: the shared https Gateway, which calendar-notes-platform installs with Traefik, sends every request on its websecure-live entrance, localhost:8080, to the real web app.
-# Reason: the proxy handles https and the certificate, so the web app itself stays plain http inside the cluster.
-# Reason: browser data is tied to this address, so it must never change. The entrance takes routes from this stack's namespace only, so no other stack can join it.
+# Reason: browser data is tied to this address, so it must never change.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

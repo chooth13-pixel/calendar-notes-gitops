@@ -1,5 +1,3 @@
-# The desired state of the real stack's web app: where it runs, and at which address.
-# The web version comes from base/kustomization.yaml. The observability stack is in calendar-notes-platform, installed by its own pipeline.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: calendar-notes
@@ -9,5 +7,4 @@ resources:
   - route.yaml
   - log-reader.yaml
 patches:
-  # The web server's log reader, in the real stack only (see log-reader.yaml).
   - path: log-reader-patch.yaml

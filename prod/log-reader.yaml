@@ -1,4 +1,3 @@
-# The log reader's settings: Fluent Bit listens for the web server's request events over syslog, and serves request, error and response time numbers on port 4040. The web service does not open that port, so the numbers stay inside the cluster.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,7 +9,6 @@ data:
         log_level    warn
         parsers_file /etc/log-reader/parsers.conf
 
-    # nginx sends one event per request to this address, from the same pod. The syslog header is removed here, leaving the event itself in "message".
     [INPUT]
         name   syslog
         mode   udp
@@ -19,7 +17,6 @@ data:
         parser nginx-syslog
         tag    nginx
 
-    # Reads the event's named fields from its JSON.
     [FILTER]
         name         parser
         match        nginx
@@ -33,7 +30,6 @@ data:
         match nginx
         regex status ^\d{3}$
 
-    # Requests, counted by method and status code. Errors are the 4xx and 5xx counts.
     [FILTER]
         name               log_to_metrics
         match              nginx
@@ -46,7 +42,6 @@ data:
         label_field        method
         label_field        status
 
-    # Response times in seconds, grouped into time ranges.
     [FILTER]
         name               log_to_metrics
         match              nginx
@@ -74,12 +69,7 @@ data:
         host  0.0.0.0
         port  4040
 
-  # Reason: nginx-event reads the events nginx writes, so it must match the "event" log_format in the web repo's nginx.conf: a JSON object with these fields:
-  # - method
-  # - path
-  # - status
-  # - bytes
-  # - request_time
+  # Reason: nginx-event must match the "event" log_format in the web repo's nginx.conf, as it reads the events nginx writes.
   parsers.conf: |
     [PARSER]
         name   nginx-syslog

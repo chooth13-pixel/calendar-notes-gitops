@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# A mock of trivy in the script tests. It records the call.
-# Asked to scan with an "--output" file, as the scan review does, it writes FAKE_SCAN_REPORT there, a Trivy JSON report, or by default a report for the image with no findings.
-# Otherwise it ends with FAKE_SCAN_RESULT: 0 when the image has no findings left, 1 when it has one.
 echo "trivy $*" >> "$FAKE_LOG"
 output="" previous=""
 for argument in "$@"; do

@@ -1,10 +1,7 @@
 #!/bin/sh
-# Starts the pipeline on a test branch, and waits for it. The hooks in this folder call it.
-# A change on any other branch, or mid-rebase (no branch), starts nothing.
 case "$(git branch --show-current)" in test/*) ;; *) exit 0 ;; esac
-# Reason: git passes its own GIT_* settings to hooks, such as GIT_INDEX_FILE and the author, so they are cleared: the pipeline then runs as if started by hand, and its git commands are not pointed at this commit's files.
+# Reason: git passes its own GIT_* settings to hooks, so they are cleared, or the pipeline's git commands would be pointed at this commit's files.
 for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
-# A setting that is not already set comes from this copy's own git config (see README.md, Pipeline).
 # Reason: a setting may be written with a leading ~, which "--type=path" turns into the home folder.
 [ -n "${PIPELINE_KUBECONFIG:-}" ] || PIPELINE_KUBECONFIG=$(git config --type=path --get pipeline.kubeconfig)
 [ -n "${PIPELINE_CERTIFICATE:-}" ] || PIPELINE_CERTIFICATE=$(git config --type=path --get pipeline.certificate)

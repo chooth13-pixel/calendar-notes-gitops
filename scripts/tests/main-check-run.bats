@@ -1,5 +1,4 @@
 #!/usr/bin/env bats
-# Behavioral tests for main-check.sh: each test runs the script in a throwaway gitops repo. They check that a folder that can take a test version passes, and that one that can't is refused, with the reason. The layout follows TESTS.md.
 
 load helpers
 

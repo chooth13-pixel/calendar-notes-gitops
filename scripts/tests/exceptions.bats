@@ -1,5 +1,4 @@
 #!/usr/bin/env bats
-# Behavioral tests for exceptions.sh: each test runs the whole script in a throwaway gitops repo, with the real yq. They check the happy path: the VEX statements and allow list entries it writes from the decisions file, the actions that write none, and that the check writes nothing. The layout follows TESTS.md.
 
 load helpers
 

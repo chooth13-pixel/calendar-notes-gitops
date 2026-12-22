@@ -1,5 +1,4 @@
 #!/usr/bin/env bats
-# Behavioral tests for scan-review.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl and trivy, and the real yq. The mock kubectl's real stack names one third-party image, quay.io/example/tool:1.0. They check the happy path: the files a review writes, the decisions file's entries on a first and a later review, and the summary. The layout follows TESTS.md.
 
 load helpers
 

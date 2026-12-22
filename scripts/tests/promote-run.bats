@@ -1,11 +1,4 @@
 #!/usr/bin/env bats
-# Behavioral tests for promote.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for flux, kubectl, curl and docker, a bare repo as its origin and a throwaway signing key. They check:
-# - the happy path of a promotion
-# - its refusals (a retired set, a rejected web version, a set below the live web major)
-# - the record of each promotion
-# - the warning and image cleanup for a new web major
-# - the pin offer after a rollback
-# The layout follows TESTS.md.
 
 load helpers
 

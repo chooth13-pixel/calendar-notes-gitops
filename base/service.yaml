@@ -1,5 +1,3 @@
-# The web app's address inside the cluster.
-# Reason: each stack is reached from outside only through the https proxy that calendar-notes-platform installs, whose route sends requests here, so no stack opens a port of its own.
 apiVersion: v1
 kind: Service
 metadata:

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Runs the script tests in scripts/tests/ with bats, which comes as git submodules. For each test file, it shows a summary line with its passed and failed counts, followed by its failed tests, each with why it failed; last comes the total. A copy without the submodules skips the tests with a warning, and passes, unless REQUIRE_BATS is 1, as every pipeline sets it: then it fails.
 # Use it as: ./scripts/script-tests.sh
 # In a pipeline, use it as: REQUIRE_BATS=1 ./scripts/script-tests.sh
 # To see every test, pass bats' own options, such as: ./scripts/script-tests.sh --formatter tap
 
 cd "$(dirname "$0")/.." || exit 1
 
-# Reason: "trap ... INT" ends the run on Ctrl-C as soon as the command running then returns, with 130, even when bats catches Ctrl-C and exits on its own, which would otherwise go on to the next test file.
+# Reason: without "trap ... INT", a bats that catches Ctrl-C and exits on its own would let the run go on to the next test file.
 trap 'exit 130' INT
 
 readonly tests="scripts/tests"
@@ -29,12 +28,10 @@ result=0
 total_passed=0
 total_failed=0
 
-# Bats writes TAP: one "ok" or "not ok" line per test, and a failed test's reasons on the "#" lines after it.
-# Reason: each test file runs on its own, so it gets its own counts.
 for file in "$tests"/*.bats; do
   output=$("$bats" --formatter tap "$file" 2>&1)
   file_result=$?
-  # Reason: bats names a file by its full path in some errors, such as a broken test file, so the project folder is cut off to keep paths local.
+  # Reason: bats names a file by its full path in some errors, so the project folder is cut off to keep paths local.
   output=${output//"$PWD/"/}
   passed=$(grep -c '^ok ' <<< "$output")
   failed=$(grep -c '^not ok ' <<< "$output")

@@ -1,4 +1,3 @@
-# Keep what the sync agent fetches small: only base/ and prod/ count.
 /*
 !/base
 !/prod

@@ -1,31 +1,10 @@
 #!/usr/bin/env bash
-#
-# Runs a scan review of every image the real stack (prod/) names, each pinned app image and its test image at the same version included. When the pipeline kept the report of a newer version of an app image or test image whose scan failed, in security/failed-scans/, the review takes that report in place of scanning the pinned version, as image cleanup has removed the failed version: it scans them with no exceptions, and updates the decisions file, security/exceptions.yaml, for a person to decide on each high and critical finding:
-# - upgrade
-# - fix
-# - replace
-# - mitigate
-# - mark it not affected
-# - accept it for now
-#
-#   Decisions file: security/exceptions.yaml, grouped by image, one entry per finding. A new finding is added as an undecided draft. A decided one keeps its decision, unless its packages or files changed, which makes it undecided again, keeping its reason, and its earlier action in previous_action until it is decided again. A finding that is gone is dropped.
-#   Summary:        the entries added, reopened and dropped, and how many are kept and still undecided.
-#
-# It needs these, but no cluster:
-# - kubectl
-# - yq
-# - Trivy
-# - the internet
-# It commits nothing.
-#
 # Use it as: ./scripts/scan-review.sh
-# Its script conventions are in SCRIPTS.md.
 
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
-# The kubectl, trivy and yq to use. KUBECTL, TRIVY and YQ can name other ones, such as copies that are not on the PATH.
 readonly kubectl="${KUBECTL:-kubectl}"
 readonly trivy="${TRIVY:-trivy}"
 readonly yq="${YQ:-yq}"
@@ -64,8 +43,6 @@ source scripts/lib/registry.sh
 source scripts/lib/images.sh
 source scripts/lib/scan.sh
 
-# check_tool: fails, with a message, when a tool the review needs can't be found.
-# Use it as: check_tool "<name>" "<path>" "<setting>"
 check_tool() {
   local name=$1 path=$2 setting=$3
   command -v "$path" > /dev/null && return 0
@@ -73,12 +50,10 @@ check_tool() {
   return 1
 }
 
-# check_tools: fails at the first tool the review needs that can't be found.
 check_tools() {
   check_tool kubectl "$kubectl" KUBECTL && check_tool trivy "$trivy" TRIVY && check_tool yq "$yq" YQ
 }
 
-# list_images: prints each pinned app image by its version and its test image, then every third-party image the real stack names, once each. It fails when a file does not build, or when no third-party image is found, because the real stack always names some.
 list_images() {
   local images
   images=$(third_party_images) || return 1
@@ -89,8 +64,6 @@ list_images() {
   printf '%s\n' "$images"
 }
 
-# for_each_image: runs a step for each image in the work folder's image list, numbered in order.
-# Use it as: for_each_image <step>, which is called as: <step> "<image>" "<number>"
 for_each_image() {
   local step=$1 image count=0
   while read -r image; do
@@ -99,8 +72,6 @@ for_each_image() {
   done < "$work_dir/images"
 }
 
-# kept_report: prints the path of the report the pipeline kept for an image's repository after a failed scan, or nothing when there is none.
-# Use it as: kept_report "<image>"
 kept_report() {
   local repository=${1%:*} report
   for report in "$kept_reports"/*.json; do
@@ -112,9 +83,7 @@ kept_report() {
   return 0
 }
 
-# findings_step: writes one image's findings, with no allow list or VEX file, to the work folder as a Trivy report, or copies the report the pipeline kept for its repository after a failed scan.
-# Use it as: findings_step "<image>" "<number>"
-findings_step() {
+write_image_report() {
   local image=$1 number=$2 kept
   kept=$(kept_report "$image")
   if [ -n "$kept" ]; then
@@ -125,17 +94,7 @@ findings_step() {
   image_findings "$image" --quiet --format json --output "$work_dir/$number.json"
 }
 
-# finding_rows: prints one JSON line per finding and package in a Trivy report, with these fields:
-# - its image
-# - finding
-# - title (Trivy's, or the first sentence of the description when Trivy's is missing or cut off with " ...")
-# - description
-# - severity
-# - package (its full ID, without qualifiers such as the distro, or name@version when Trivy gives no full ID)
-# - fixed version
-# - for a program's own libraries, the file in the image
 # Reason: Trivy's title for a Go library's finding is its description cut off at about 70 characters.
-# Use it as: finding_rows "<Trivy report>"
 finding_rows() {
   local report=$1
   "$yq" -p json -o json -I0 '
@@ -160,8 +119,6 @@ finding_rows() {
   ' "$report"
 }
 
-# group_findings: reads finding rows, as finding_rows prints them, and prints them in the decisions file's layout: one group per image, with an empty chart, as no chart brings in any image here, one entry per finding, with sorted lists, and no decisions yet.
-# Use it as: group_findings "<file of finding rows>"
 group_findings() {
   local rows=$1
   "$yq" -p json -o yaml eval-all '
@@ -188,16 +145,13 @@ group_findings() {
   ' "$rows"
 }
 
-# current_findings: scans every image, and writes today's findings, in the decisions file's layout, to the work folder.
 current_findings() {
   local report
-  for_each_image findings_step || return 1
+  for_each_image write_image_report || return 1
   for report in "$work_dir"/*.json; do finding_rows "$report" || return 1; done > "$work_dir/rows.jsonl"
   group_findings "$work_dir/rows.jsonl" > "$work_dir/now.yaml"
 }
 
-# merge_decisions: prints today's findings, each with its decision from the previous decisions file, and a review_status: added (a new undecided entry), kept, or reopened (undecided again, as its packages or files changed, keeping its reason, with its earlier action in previous_action).
-# Use it as: merge_decisions "<today's findings>" "<previous decisions file>"
 merge_decisions() {
   local now=$1 previous=$2
   PREVIOUS="$previous" "$yq" '
@@ -232,8 +186,6 @@ merge_decisions() {
   ' "$now"
 }
 
-# dropped_entries: prints each entry of the previous decisions file whose finding is gone today, as "dropped <image> <finding>".
-# Use it as: dropped_entries "<today's findings>" "<previous decisions file>"
 dropped_entries() {
   local now=$1 previous=$2
   PREVIOUS="$previous" "$yq" '
@@ -245,8 +197,6 @@ dropped_entries() {
   ' "$now"
 }
 
-# changed_entries: prints each merged entry that was added or reopened, as "<review_status> <image> <finding>".
-# Use it as: changed_entries "<merged decisions>"
 changed_entries() {
   local merged=$1
   "$yq" '
@@ -258,8 +208,6 @@ changed_entries() {
   ' "$merged"
 }
 
-# entry_counts: prints how many merged entries are kept, and how many are still undecided, as "<n> kept, <m> undecided".
-# Use it as: entry_counts "<merged decisions>"
 entry_counts() {
   local merged=$1
   "$yq" '
@@ -269,20 +217,16 @@ entry_counts() {
   ' "$merged"
 }
 
-# write_decisions: writes the merged decisions as the decisions file, without their review_status, and with the guide as its head comment.
-# Use it as: write_decisions "<merged decisions>"
 write_decisions() {
   local merged=$1
   GUIDE="$decisions_guide" "$yq" 'del(.images[].findings[].review_status) | . head_comment = strenv(GUIDE)' "$merged" > "$decisions"
 }
 
-# previous_decisions: prints the decisions file, or an empty one before the first review.
 previous_decisions() {
   [ -f "$decisions" ] && cat "$decisions" && return 0
   printf 'images: []\n'
 }
 
-# update_decisions: gives today's findings their decisions, prints the summary, and writes the decisions file.
 update_decisions() {
   previous_decisions > "$work_dir/old.yaml" || return 1
   merge_decisions "$work_dir/now.yaml" "$work_dir/old.yaml" > "$work_dir/merged.yaml" || return 1
@@ -290,7 +234,6 @@ update_decisions() {
   write_decisions "$work_dir/merged.yaml"
 }
 
-# review: scans every image and updates the decisions file.
 review() {
   list_images > "$work_dir/images" && current_findings && update_decisions
 }

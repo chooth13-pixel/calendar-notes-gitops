@@ -1,5 +1,4 @@
-# The throwaway test stack: the same web app and version as the real stack, in its own namespace and at its own address. Only the pipelines create it, and it is wiped after each run. It sets no version: that comes from base/.
-# Reason: the namespace itself stays, and is set up once with the pipelines' access in calendar-notes-infra, so it is not here.
+# Reason: the namespace itself stays, set up once with the pipelines' access in calendar-notes-infra, so it is not here.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: calendar-notes-test

@@ -1,11 +1,4 @@
 #!/usr/bin/env bats
-# Behavioral tests for pin.sh: each test runs the script in a throwaway gitops repo, with a mock kustomize and a mock .githooks/start-pipeline. They check:
-# - that a pin lands on its own test branch with the right commit
-# - that it starts the pipeline in a clean folder and refuses a folder with uncommitted changes
-# - that --check only answers whether the folder is ready
-# - that a failed run says whether the end-to-end tests failed, puts the folder back on main and deletes the test branch
-# - that a pin that can't be made leaves nothing behind
-# The layout follows TESTS.md.
 
 load helpers
 
@@ -112,8 +105,6 @@ setup() {
 
 # Feature: Leaving nothing behind
 
-# refused_pin is the shared test body, registered below once per case with bats_test_function, which gives each case its own name in the results.
-# Use it as: refused_pin "<fingerprint>"
 refused_pin() {
   local fingerprint=$1
   # Arrange: the shared setup leaves the folder clean on main.

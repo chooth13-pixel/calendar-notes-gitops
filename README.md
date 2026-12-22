@@ -44,7 +44,6 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 - [Pinning an app version](#pinning-an-app-version)
 - [Pipeline](#pipeline)
   - [Script tests](#script-tests)
-  - [Bats submodules installation](#bats-submodules-installation)
   - [Image scan](#image-scan)
   - [Scan review](#scan-review)
   - [Troubleshooting: Pipeline failure due to a scan finding](#troubleshooting-pipeline-failure-due-to-a-scan-finding)
@@ -71,7 +70,7 @@ How this pipeline joins the app's own is in [How a change reaches the live app](
 | `base/` | The shared description of the web app, and each app's pinned version and fingerprint | [Desired state](#desired-state) |
 | `prod/` | The real stack: its namespace, its route to the proxy, and the web server's log reader | [Desired state](#desired-state), [Log reader](#log-reader) |
 | `test/` | The throwaway test stack | [Desired state](#desired-state) |
-| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh`, `exceptions.sh`, `commit-message.sh`, `shell-checks.sh`, `secret-scan.sh` and the test runner, `script-tests.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | Each script's own header, and [SCRIPTS.md](SCRIPTS.md) |
+| `scripts/` | `pipeline.sh`, `pin.sh`, `promote.sh`, `test-stack.sh`, `main-check.sh`, `scan-review.sh`, `exceptions.sh`, `commit-message.sh`, `shell-checks.sh`, `secret-scan.sh` and the test runner, `script-tests.sh`, with the registry helpers, image list and scan steps they share in `scripts/lib/` | [SCRIPTS.md](SCRIPTS.md) |
 | `scripts/tests/` | The script tests (`*.bats`), their shared setup (`helpers.bash`), the mock tools (`fakes/`), and bats with its helpers as pinned git submodules (`bats/` and `test_helper/`) | [Script tests](#script-tests), [TESTS.md](TESTS.md) |
 | `.githooks/` | The hooks that start the pipeline on a test branch and check commit messages | [Starting on a test branch](#starting-on-a-test-branch) |
 | `lighthouse/` | The Lighthouse image and the load-time budget | [Load-time budget](#load-time-budget) |
@@ -159,8 +158,6 @@ flux get all -A
 
 The `gitrepository` line and the `calendar-notes-prod` `kustomization` line should show `True` under `READY`. The web app then answers at `https://localhost:8080`.
 
-> **Note: moving from the plain http address.** Older setups served the real app at `http://localhost:8080`, from node port 30080 on the web service. Browser data is tied to the full address, so events saved there don't show at `https://localhost:8080`. Export them in the app first, then promote the release set that adds the real stack's route, which frees node port 30080, then run `calendar-notes-platform`'s pipeline, which gives that port to the proxy, and import the file at the new address. The app is unreachable between the promotion and the end of that run.
-
 ## Desired state
 
 The desired state says what should run in the cluster. It is written with Kustomize, which is built into kubectl. Stacks build on `base/`, never on each other.
@@ -200,7 +197,7 @@ Reference: https://kubectl.docs.kubernetes.io/references/kustomize/kustomization
 
 ### Run something in the test stack
 
-`test-stack.sh` runs one command inside a fresh test stack, and always wipes it afterwards, even after a failure or Ctrl-C. Its steps and exit codes are in the script's own header. It uses the pipelines' own login, so name their key file, made by `calendar-notes-infra`, in `PIPELINE_KUBECONFIG`, and the https certificate the proxy serves (`calendar-notes.crt`, never its key) in `PIPELINE_CERTIFICATE`:
+`test-stack.sh` runs one command inside a fresh test stack, and always wipes it afterwards, even after a failure or Ctrl-C. It uses the pipelines' own login, so name their key file, made by `calendar-notes-infra`, in `PIPELINE_KUBECONFIG`, and the https certificate the proxy serves (`calendar-notes.crt`, never its key) in `PIPELINE_CERTIFICATE`:
 
 ```sh
 PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/test-stack.sh <command> <arguments>
@@ -216,7 +213,7 @@ It always uses the `kind-calendar-notes` cluster, so another cluster set as the 
 
 ## Pinning an app version
 
-`pin.sh` writes a new version of an app into this repo as a test version and starts its pipeline run, so only this repo writes its own desired state. It serves every app: an app's pipeline, such as `calendar-notes-web`'s, calls it after it pushes its image and test image. Its steps, exit codes and the `--check` form, which an app's pipeline calls before it builds anything, are in the script's own header.
+`pin.sh` writes a new version of an app into this repo as a test version and starts its pipeline run, so only this repo writes its own desired state. It serves every app: an app's pipeline, such as `calendar-notes-web`'s, calls it after it pushes its image and test image. With `--check`, which an app's pipeline calls before it builds anything, it only says whether this folder can take a test version, and changes nothing.
 
 ```mermaid
 flowchart TD
@@ -285,7 +282,7 @@ The Desired-state check also needs [ShellCheck](https://github.com/koalaman/shel
 > KUBECTL=<tools-dir>/kubectl DOCKER=<tools-dir>/docker TRIVY=<tools-dir>/trivy YQ=<tools-dir>/yq SHELLCHECK=<tools-dir>/shellcheck SHFMT=<tools-dir>/shfmt GITLEAKS=<tools-dir>/gitleaks PIPELINE_KUBECONFIG=<key-file> PIPELINE_CERTIFICATE=<cert-dir>/calendar-notes.crt ./scripts/pipeline.sh
 > ```
 
-Each stage's details and the exit codes are in the script's own header, and its script conventions in [SCRIPTS.md](SCRIPTS.md).
+The script conventions are in [SCRIPTS.md](SCRIPTS.md).
 
 ```mermaid
 flowchart TD
@@ -315,7 +312,7 @@ Stages run fastest first, and a failing step stops the run with a `FAILED` line 
 | Release set | Records a release set when an app or its config changed (see [Versions and release sets](#versions-and-release-sets)), commits its [changelog](#changelog) section, moves `main` forward, switches the folder to `main` and deletes the test branch | `main` can't be moved forward |
 | Image cleanup | Runs after every run that held the lock, even a failed or stopped one: frees a failed test version's images, then frees the disk space and restarts the registry (see [Image cleanup](#image-cleanup)) | A removal that fails |
 
-A lock left by a run that is no longer running, such as after a crash, is cleared by the next run. A run that failed or was stopped ends with `Pipeline failed or was stopped`, printed after image cleanup, so image cleanup's own `PASSED: Image cleanup` line just above it is only that stage's result.
+A lock left by a run that is no longer running, such as after a crash, is cleared by the next run.
 
 A run's output shows only in the terminal that started it, and is not kept once that terminal is closed. The `calendar-notes-web` pipeline works the same way.
 
@@ -330,37 +327,13 @@ A run's output shows only in the terminal that started it, and is not kept once 
 - `scan-review.sh`
 - `exceptions.sh`
 
-It needs yq. It shows each test file's passed and failed counts, then only its failed tests with why they failed, and last the total; `./scripts/script-tests.sh --formatter tap` lists every test. The pipeline runs them in its Desired-state check, so a failing script test stops the run. Without the bats submodules, a run by hand skips them with a warning and passes, but a pipeline run fails, naming how to fetch them.
+It needs yq.
 
-The behavioral tests, `scripts/tests/*-run.bats`, `scripts/tests/scan-review.bats` and `scripts/tests/exceptions.bats`, run each whole script in a throwaway gitops repo. Mock tools in `scripts/tests/fakes/` take the place of these tools:
-
-- `kubectl`
-- `flux`
-- `docker`
-- `curl`
-- `kustomize`
-- `trivy`
-- `git-cliff`
-
-They come first on each test's own `PATH` only, so a test never reaches the real tools or cluster. The promotion tests give the throwaway repo a bare repo as its `origin`, standing in for GitHub, and a throwaway signing key. What each test checks is in its name. The tests follow [TESTS.md](TESTS.md).
-
-Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`. To move to a newer bats, check out its new tag in the submodule and commit the change.
-
-### Bats submodules installation
-
-The submodules were added once, with these commands from the repo root. A fresh clone doesn't need them: `git clone --recurse-submodules` or `git submodule update --init` fetches them.
-
-```sh
-git submodule add https://github.com/bats-core/bats-core.git scripts/tests/bats
-git submodule add https://github.com/bats-core/bats-support.git scripts/tests/test_helper/bats-support
-git submodule add https://github.com/bats-core/bats-assert.git scripts/tests/test_helper/bats-assert
-```
-
-Each one is then pinned to a release tag, by checking out the tag in the submodule and committing the change.
+Bats, `bats-support` and `bats-assert` are pinned git submodules in `scripts/tests/bats/` and `scripts/tests/test_helper/`.
 
 ### Image scan
 
-This stage scans every image a release set can bring into the real stack: each pinned app image and its test image, by their version, always read from the local image registry so Trivy names them by their registry address, as the VEX statements do, then the third-party images, such as the log reader. A finding in a test version's app image fails the run like failed end-to-end tests, so the app's run fails and its version is freed (see [Image cleanup](#image-cleanup)). Before the cleanup removes the images, the run keeps the report of each app image or test image whose scan failed in `security/failed-scans/`, which git ignores, for the scan review; each run clears the reports of the run before. It lists them from the real stack's own files in `prod/`, so an image added there later is picked up on its own. The observability stack's images are scanned by `calendar-notes-platform`'s own pipeline. The sync agent's and the cluster's own images are installed outside the desired state; the image scanner in the cluster covers them.
+This stage scans every image a release set can bring into the real stack: each pinned app image and its test image, by their version, always read from the local image registry so Trivy names them by their registry address, as the VEX statements do, then the third-party images, such as the log reader. A finding in a test version's app image fails the run like failed end-to-end tests, so the app's run fails and its version is freed (see [Image cleanup](#image-cleanup)).
 
 Only high and critical findings are shown, whether or not a fix exists, and any of them stops the run, after every image has been scanned, so one run shows all of them. Lower findings are left to the image scanner in the cluster. The first scan downloads Trivy's list of known problems, so it takes longer.
 
@@ -412,38 +385,18 @@ A scan review decides on every high and critical finding again, at least before 
 ```sh
 ./scripts/scan-review.sh
 ```
-It scans the same images as the pipeline, or takes an app image's or test image's kept report in place of its pinned version after a failed run, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. It holds one entry per finding, grouped by image, with these fields:
-
-- its title
-- its description
-- its packages
-- its files
-- its severity
-- its fixed versions
-
-A new finding comes in as `undecided`; a decided one keeps its decision until its packages or files change, when it is `undecided` again with its reason kept and its earlier action in `previous_action`; a finding that is gone is dropped. Its head comment explains each field and action.
-
-The run prints what it added, reopened and dropped, and how many entries are kept and still undecided. For each undecided entry, fill in:
-
-- its impact
-- its risk
-- its action
-- its reason
+It scans the same images as the pipeline, or takes an app image's or test image's kept report in place of its pinned version after a failed run, with no allow list or VEX file, so nothing is hidden, and updates the decisions file, `security/exceptions.yaml`, which is committed. Its head comment explains each field and action. Fill in the decision fields of each undecided entry.
 
 Then write the exception files from the decisions file, and commit all three:
 ```sh
 ./scripts/exceptions.sh
 ```
-Only two actions write an exception: `not-affected` a VEX statement, and `accept` an allow list entry; the others leave the finding to stop the run until its fix lands. The Desired-state check runs `./scripts/exceptions.sh --check`, which stops the run, showing the differences, when the exception files don't match the decisions file. Each script's header says the rest.
+Only two actions write an exception: `not-affected` a VEX statement, and `accept` an allow list entry; the others leave the finding to stop the run until its fix lands. The Desired-state check runs `./scripts/exceptions.sh --check`, which stops the run, showing the differences, when the exception files don't match the decisions file.
 
 ### Troubleshooting: Pipeline failure due to a scan finding
 A run that stops at "Scan the images, high and critical findings" names each finding with its image and package. If a newer image has the fix, update to it. Otherwise, let the finding through with a decision in `security/exceptions.yaml`, not by editing `.trivyignore.yaml` or `vex.openvex.json`, which the Desired-state check refuses:
 1. Run `./scripts/scan-review.sh`, which adds the finding as an `undecided` entry with its packages and files filled in. To scan only the one image, copy an existing entry instead, and take its package IDs from `trivy image --format json <image>` (each finding's `PkgIdentifier.PURL`, without the part from `?`).
-2. Fill in these, with a justification for `not-affected` or an end date for `accept`:
-   - its impact
-   - its risk
-   - its action
-   - its reason
+2. Fill in the entry's decision fields, with a justification for `not-affected` or an end date for `accept`.
 3. Run `./scripts/exceptions.sh`, then commit the decisions file and both exception files.
 
 ### Load-time budget
@@ -526,8 +479,6 @@ Every change reaches `main` through a test branch, named `test/<name>`:
 - **Name:** the pinned web version, such as `release/1.0.3`. An app config change with the same web version adds a config count, such as `release/1.0.3+config.2`, one higher than the highest one recorded for that web version. In semver, the part after `+` is a build label, which version order ignores, so release sets are ordered by when they were recorded. A name is never reused.
 - **Message:** each app's version that passed together, one `calendar-notes-<name>: <version>` line each. It is the only record of the versions.
 
-> **Note: older release sets.** Sets up to `release/0.2.55` were named after this repo's own version, which a `VERSION` file held, and their message has a `calendar-notes-gitops: <version>` line too. They read the same way otherwise.
-
 To list the release sets, newest first, with what each one holds:
 
 ```sh
@@ -536,7 +487,7 @@ git tag --list 'release/*' --sort=-creatordate -n5
 
 ### Promotion
 
-`promote.sh` makes a release set the new desired state, so it becomes what runs in the real stack. It is the only way to change the real stack, and it starts no pipeline run. Run it from `main`, so the newest copy of the script, with all its checks, does the promotion; the folder stays where it is. Each step's details are in the script's own header.
+`promote.sh` makes a release set the new desired state, so it becomes what runs in the real stack. It is the only way to change the real stack, and it starts no pipeline run. Run it from `main`, so the newest copy of the script, with all its checks, does the promotion; the folder stays where it is.
 
 ```sh
 ./scripts/promote.sh release/<version>
@@ -576,15 +527,6 @@ flowchart TD
 - **When the push fails:** the local tag has already moved, so push it by hand with `git push -f origin refs/tags/live`.
 - **When the sync fails:** the `live` tag on GitHub already names the new set, so Flux keeps trying it. Promote the set the run names again, then find the cause before promoting the new set once more.
 - **Only `promote.sh` should move `live`:** a `live` tag pushed another way must still be signed with a trusted key, or Flux refuses it and keeps running what it last applied.
-
-> **Note: moving from the old `promoted` tag.** Older setups followed a tag named `promoted`. Before the first promotion with this script, put a signed `live` tag on the commit `promoted` points at and push it, apply the `calendar-notes-infra` change that makes the sync agent follow `live`, then delete `promoted` locally and on GitHub. git can't make `promoted/<n>` while a `promoted` tag exists.
->
-> ```sh
-> git tag -s live 'promoted^{commit}' -m "Promote <release set>"
-> git push origin refs/tags/live
-> git tag -d promoted
-> git push origin :refs/tags/promoted
-> ```
 
 To see what is live, and the promotions before it, newest first:
 
@@ -632,14 +574,10 @@ git tag -d rejected/<web version>
 
 ### Image cleanup
 
-Image cleanup frees app versions in the local registry so an app's pipeline can build them again, and keeps every version a rollback may need. It only touches the app images, `calendar-notes-<app>`, and their test images, `calendar-notes-<app>-e2e`; anything else in the registry is never removed. The pipeline's cleanup stage is described in `pipeline.sh`'s header, and both it and `promote.sh` reach the registry through `scripts/lib/registry.sh`.
+Image cleanup frees app versions in the local registry so an app's pipeline can build them again, and keeps every version a rollback may need. It only touches the app images, `calendar-notes-<app>`, and their test images, `calendar-notes-<app>-e2e`; anything else in the registry is never removed. The pipeline's cleanup stage and `promote.sh` both reach the registry through `scripts/lib/registry.sh`.
 
 - **What goes:** only the app versions a run tested and that failed: their tests failed, or, on a test version's branch, the run failed or was stopped at any stage. A passing run, a refused run, and a failed config or pipeline change remove nothing. The pipeline ends with 3 whenever it frees a version. After a new web major is promoted, `promote.sh` removes every older-major web image and test image, as no rollback can go back past it.
 - **What stays:** every version a release set names, and older versions that never got one.
-- **Shared images:** Docker's build cache can give two versions one image, and removing an image removes every version on it. So each app's pipeline records in the pin commit's image lines whether each image is new (see [Pinning an app version](#pinning-an-app-version)). A reused image stays, and only the failed version's name is removed. An image with no such line, from older pins, stays with its name.
-- **Failed removals:** a removal that fails fails the stage, and the disk space is not freed. It does not undo a release set already recorded, and a later run does not try that image again.
-- **Local test images:** to run an app's tests, Docker fetches its test image from the registry onto this machine. The cleanup stage removes that local copy after every run, whether it passed, failed or was stopped, and names any copy Docker can't remove. A copy that was already on this machine before the run, such as one an app's pipeline just built, stays, and that pipeline removes its own name. The registry keeps every image.
-- **Registry restart:** after the garbage collect frees the disk space, the registry is restarted, because the running registry still remembers the removed layers: without the restart, a later push of the same image would skip uploading them, and the image would then fail to pull. A `calendar-notes-web` push at that same moment could lose layers or fail; if a pushed image then fails to pull, build a new version.
 
 ## Commit messages
 
@@ -710,7 +648,7 @@ One part of it lives here, because it runs inside the web pod: the web server's 
 
 It uses the same Fluent Bit image as the log collector in `calendar-notes-platform`, so both share one version and one set of reviewed scan findings: its decisions are in both repos' `security/exceptions.yaml`, which write the "not affected" statements in each `vex.openvex.json`. To update it, change the image tag in `prod/log-reader-patch.yaml` and in the platform's `observability/log-collector-values.yaml` together.
 
-To check its numbers, see the `calendar-notes-platform` README, Check the web server's numbers.
+To check its numbers, open the metrics collector: see the `calendar-notes-platform` README, Check the metrics collector.
 
 ## License
 

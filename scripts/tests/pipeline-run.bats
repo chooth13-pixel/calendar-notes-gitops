@@ -1,14 +1,4 @@
 #!/usr/bin/env bats
-# Behavioral tests for pipeline.sh: each test runs the whole script in a throwaway gitops repo, with mock tools for kubectl, docker, curl, trivy and git-cliff. The real test-stack.sh runs too. They check:
-# - the happy path of a run on a test branch
-# - the shell checks and secret scan it runs
-# - that a missing https certificate or trust store stops the run before any test stack is made
-# - the release set name
-# - a pass that records no release set
-# - the image cleanup and exit code after failed end-to-end tests
-# - that a broken load-time budget fails the run
-# - the removal from local Docker of the test images the run fetched
-# The layout follows TESTS.md.
 
 load helpers
 

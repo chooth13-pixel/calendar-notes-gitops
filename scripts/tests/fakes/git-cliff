@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# A mock of git-cliff in the script tests. It records the call, and prints a section headed by the name given with --tag, with one change in it.
 echo "git-cliff $*" >> "$FAKE_LOG"
 while [ $# -gt 0 ]; do
   [ "$1" = --tag ] && heading=$2

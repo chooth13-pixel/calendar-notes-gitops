@@ -1,3 +1,2 @@
 #!/bin/sh
-# Refuses a merge commit on main, for the same reason as pre-commit. A merge that makes its own commit does not fire pre-commit.
 exec "$(dirname "$0")/pre-commit"

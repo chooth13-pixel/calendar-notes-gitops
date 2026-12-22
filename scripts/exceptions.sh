@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-#
-# Writes the scan exceptions from the decisions file, security/exceptions.yaml, which ./scripts/scan-review.sh updates and a person fills in. Each entry decided not-affected becomes a statement in vex.openvex.json, and each entry decided accept becomes an entry in .trivyignore.yaml, with its end date. Every other entry writes no exception, so the scan still stops on its finding.
-#
-#   --check: writes nothing, and fails, showing the differences, when the exception files don't match the decisions file. The pipeline runs it.
-#
-# It needs yq.
-#
 # Use it as: ./scripts/exceptions.sh [--check]
-# Its script conventions are in SCRIPTS.md.
 
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
-# The yq to use. YQ can name another one, such as a copy that is not on the PATH.
 readonly yq="${YQ:-yq}"
 
 readonly decisions="security/exceptions.yaml"
@@ -25,8 +16,7 @@ readonly work_dir
 readonly allow_list_guide='Made by ./scripts/exceptions.sh from security/exceptions.yaml: edit that file, not this one.
 The allow list of the third-party image scan: high or critical findings whose risky code does run here, reviewed and accepted for now. Trivy skips each one until its end date, after which it stops the run again. Each entry names the files in the image (paths) for a program'"'"'s own libraries, or the packages (purls) for system packages, so the same finding elsewhere still stops the run.'
 
-# allow_list_entries: prints the allow list, with an entry for each accepted finding of each image that has an end date. An accepted entry writes nothing when another image's entry for the same finding, neither accepted nor not affected, shares one of its packages or files.
-# Reason: an allow list entry is not tied to an image, so it would also skip the finding in the other image, before anyone decided on it there.
+# Reason: an allow list entry is not tied to an image, so it would also skip the finding in another image before anyone decided on it there.
 allow_list_entries() {
   GUIDE="$allow_list_guide" "$yq" '
     [
@@ -50,7 +40,6 @@ allow_list_entries() {
   ' "$decisions"
 }
 
-# vex_statements: prints the VEX file, with a statement for each not-affected finding of each image that has a justification. Each image is named as Trivy names it: a Docker Hub image by its index.docker.io address, with "library/" for an official image.
 vex_statements() {
   "$yq" -o json '
     [
@@ -89,14 +78,11 @@ vex_statements() {
   ' "$decisions"
 }
 
-# write_exceptions: writes both exception files into a folder.
-# Use it as: write_exceptions "<folder>"
 write_exceptions() {
   local folder=$1
   allow_list_entries > "$folder/$allow_list" && vex_statements > "$folder/$vex_file"
 }
 
-# check_exceptions: fails, showing the differences, when an exception file doesn't match the decisions file.
 check_exceptions() {
   local file result=0
   write_exceptions "$work_dir" || return 1
