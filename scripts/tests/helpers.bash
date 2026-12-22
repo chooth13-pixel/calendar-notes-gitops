@@ -4,6 +4,8 @@ bats_require_minimum_version 1.5.0
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
 
+readonly pinned_fingerprint="sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+
 use_fakes() {
   # Reason: a pipeline that runs these tests passes on its own settings, which name the real tools, so they are cleared here.
   unset CLIFF DOCKER FLUX KUBECTL KUSTOMIZE TRIVY
@@ -71,8 +73,6 @@ set_up_origin_and_signing() {
   git -C "$GITOPS" config gpg.format ssh
   git -C "$GITOPS" config user.signingkey "$BATS_TEST_TMPDIR/signing_key.pub"
 }
-
-readonly pinned_fingerprint="sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 
 set_release_set() {
   local version=$1 web_version=$2
