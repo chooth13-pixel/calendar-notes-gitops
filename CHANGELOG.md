@@ -2,6 +2,16 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.50 (2026-12-22)
+
+### Changed
+
+- Set each script's globals at the top
+
+### Other
+
+- Pin web version 1.0.50 (chore)
+
 ## release/1.0.49 (2026-12-22)
 
 ### Other
