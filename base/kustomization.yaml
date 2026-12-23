@@ -4,6 +4,6 @@ resources:
 - deployment.yaml
 - service.yaml
 images:
-- digest: sha256:efc13d479af439b6965113c8779979793ad5ecfaad1cc722253d4894a3b751fe
+- digest: sha256:0b8a12d83e92eafc5de224ae64c8f91690e304b20edfe7ab573ff9d0cdd2cbee
   name: localhost:5001/calendar-notes-web
-  newTag: 1.0.50
+  newTag: 1.0.51
