@@ -1,3 +1,9 @@
 # Made by ./scripts/exceptions.sh from security/exceptions.yaml: edit that file, not this one.
 # The allow list of the third-party image scan: high or critical findings whose risky code does run here, reviewed and accepted for now. Trivy skips each one until its end date, after which it stops the run again. Each entry names the files in the image (paths) for a program's own libraries, or the packages (purls) for system packages, so the same finding elsewhere still stops the run.
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-146838
+    statement: 'no fixed glibc is in Debian 13 yet. The flaw is only in converting text to CP1255, which only the yi_US locale uses. The image has no locales package and sets no locale, so the tests run Chromium in the default locale and that code never runs. It is accepted, not marked not-affected, because Trivy 0.77 ignores a VEX statement for libc6 in this image: its check treats the dependency loop between libssl3t64 and openssl-provider-legacy as a broken package tree and keeps the finding.'
+    purls:
+      - pkg:deb/debian/libc-bin@2.41-12%2Bdeb13u6
+      - pkg:deb/debian/libc6@2.41-12%2Bdeb13u6
+    expired_at: 2027-01-31

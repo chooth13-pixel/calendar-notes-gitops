@@ -21,31 +21,8 @@
 # until: for accept only, the date the allow list entry ends, after which the scan stops on the finding again.
 # reviewed: the date the decision was last reviewed.
 images:
-  - image: localhost:5001/calendar-notes-web
-    version: 1.0.42
-    chart: ""
-    findings:
-      - finding: CVE-2026-124747
-        title: 'busybox: Heap buffer overflow in wget FTP resume when the resume offset exceeds the reported file size'
-        description: A flaw was found in BusyBox. When resuming a download over File Transfer Protocol (FTP), the wget utility fails to verify that the resume offset does not exceed the file size reported by the server, resulting in an integer calculation error. A malicious FTP server or an on-path network attacker can exploit this issue by returning crafted file size metadata, triggering a heap-based buffer overflow with attacker-controlled data. Successful exploitation may allow an attacker to execute arbitrary code or crash the application, resulting in a denial of service (DoS).
-        severity: HIGH
-        packages:
-          - pkg:apk/alpine/busybox-binsh@1.38.0-r9
-          - pkg:apk/alpine/busybox@1.38.0-r9
-          - pkg:apk/alpine/ssl_client@1.38.0-r9
-        files: []
-        fixed_in:
-          - 1.38.0-r12
-        impact: "a hostile FTP server could overflow memory in busybox's wget while it resumes a download."
-        risk: "none here. nginx never runs wget or ssl_client; busybox is only the image's shell."
-        action: not-affected
-        previous_action: ""
-        reason: "the fixed busybox (1.38.0-r12) isn't yet in Alpine's packages for the processor type the web image is built for, so it can't be upgraded yet; the daily package upgrade picks it up. The flaw is in busybox's wget, in resuming an FTP download. busybox is only the image's shell, and nginx never runs wget or ssl_client, so that code never runs (reachability check)."
-        justification: "vulnerable_code_not_in_execute_path"
-        until: ""
-        reviewed: "2026-12-20"
   - image: localhost:5001/calendar-notes-web-e2e
-    version: 1.0.42
+    version: 1.0.50
     chart: ""
     findings:
       - finding: CVE-2026-76642
@@ -176,54 +153,26 @@ images:
         justification: "vulnerable_code_not_in_execute_path"
         until: ""
         reviewed: "2026-12-20"
-      - finding: CVE-2026-34980
-        title: 'cups: OpenPrinting CUPS: Shared PostScript queue lets anonymous Print-Job requests reach `lp` code execution over the network'
-        description: 'OpenPrinting CUPS is an open source printing system for Linux and other Unix-like operating systems. In versions 2.4.16 and prior, in a network-exposed cupsd with a shared target queue, an unauthorized client can send a Print-Job to that shared PostScript queue without authentication. The server accepts a page-border value supplied as textWithoutLanguage, preserves an embedded newline through option escaping and reparse, and then reparses the resulting second-line PPD: text as a trusted scheduler control record. A follow-up raw print job can therefore make the server execute an attacker-chosen existing binary such as /usr/bin/vim as lp. At time of publication, there are no publicly available patches.'
+      - finding: CVE-2026-146838
+        title: 'glibc: glibc: Arbitrary code execution via buffer overflow in character conversion routines'
+        description: |-
+          MB_CUR_MAX is incorrectly set to 1 for the CP1255 character set, due to which calling wcrtomb or wcsrtombs with an input encoded this charset in the GNU C Library version 2.0 to 2.44 may result in a buffer overflow when the output buffer is calculated using MB_CUR_MAX.
+
+          This character set is only used by the yi_US locale.  The CP1258 character set also has the same issue, but is not supported by any locale.
         severity: HIGH
         packages:
-          - pkg:deb/debian/libcups2t64@2.4.10-3%2Bdeb13u2
+          - pkg:deb/debian/libc-bin@2.41-12%2Bdeb13u6
+          - pkg:deb/debian/libc6@2.41-12%2Bdeb13u6
         files: []
         fixed_in: []
-        impact: "anonymous print jobs sent to a shared PostScript queue could run code as the lp user."
-        risk: "none here. libcups2t64 isn't in the image, as e2e.Dockerfile removes it."
-        action: fix
+        impact: "converting text to the CP1255 character set could overflow a buffer and run code."
+        risk: "none here. The image has no yi_US locale, the only one that uses CP1255."
+        action: accept
         previous_action: ""
-        reason: "no fixed cups is in Debian 13 yet. Playwright's --with-deps installs libcups2t64 because full Chrome prints through it, but the headless shell the tests run neither links nor loads it, and no other package needs it, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
+        reason: "no fixed glibc is in Debian 13 yet. The flaw is only in converting text to CP1255, which only the yi_US locale uses. The image has no locales package and sets no locale, so the tests run Chromium in the default locale and that code never runs. It is accepted, not marked not-affected, because Trivy 0.77 ignores a VEX statement for libc6 in this image: its check treats the dependency loop between libssl3t64 and openssl-provider-legacy as a broken package tree and keeps the finding."
         justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-34990
-        title: 'cups: OpenPrinting CUPS: Privilege escalation via arbitrary file overwrite due to coerced authentication'
-        description: 'OpenPrinting CUPS is an open source printing system for Linux and other Unix-like operating systems. In versions 2.4.16 and prior, a local unprivileged user can coerce cupsd into authenticating to an attacker-controlled localhost IPP service with a reusable Authorization: Local ... token. That token is enough to drive /admin/ requests on localhost, and the attacker can combine CUPS-Create-Local-Printer with printer-is-shared=true to persist a file:///... queue even though the normal FileDevice policy rejects such URIs. Printing to that queue gives an arbitrary root file overwrite; the PoC below uses that primitive to drop a sudoers fragment and demonstrate root command execution. At time of publication, there are no publicly available patches.'
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/libcups2t64@2.4.10-3%2Bdeb13u2
-        files: []
-        fixed_in: []
-        impact: "coerced authentication could let an attacker overwrite files through the print server and gain privileges."
-        risk: "none here. libcups2t64 isn't in the image, as e2e.Dockerfile removes it."
-        action: fix
-        previous_action: ""
-        reason: "no fixed cups is in Debian 13 yet. Playwright's --with-deps installs libcups2t64 because full Chrome prints through it, but the headless shell the tests run neither links nor loads it, and no other package needs it, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-55453
-        title: 'cups: cups: Arbitrary code execution via newline injection in printer status messages'
-        description: 'OpenPrinting CUPS is an open source printing system for Linux and other Unix-like operating systems. Prior to 2.4.20, the backend/ipp.c quote_string() function preserves carriage-return and line-feed characters in a remote printer-controlled marker-message before report_attr() writes the value to the scheduler status stream. The scheduler can parse an injected newline as a separate PPD: control line and persist an attacker-selected PPD keyword. The reporter demonstrated that a later print job on a Foomatic-backed queue could consume an injected FoomaticRIPCommandLine value and execute in the filter context as lp. This issue is fixed in version 2.4.20.'
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/libcups2t64@2.4.10-3%2Bdeb13u2
-        files: []
-        fixed_in: []
-        impact: "a crafted printer status message could inject commands and run code."
-        risk: "none here. libcups2t64 isn't in the image, as e2e.Dockerfile removes it."
-        action: fix
-        previous_action: ""
-        reason: "no fixed cups is in Debian 13 yet. Playwright's --with-deps installs libcups2t64 because full Chrome prints through it, but the headless shell the tests run neither links nor loads it, and no other package needs it, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
+        until: "2027-01-31"
+        reviewed: "2026-12-23"
       - finding: CVE-2026-113351
         title: 'expat: expat: Denial of Service via improper memory tracking in XML_ParserReset'
         description: libexpat 2.7.2 through 2.9.0 contains a denial of service vulnerability because XML_ParserReset zeroes the direct byte count but never offsets tracked heap allocations. Attackers can submit a large XML document so later documents on the same reset parser fail with XML_ERROR_NO_MEMORY until it is recreated.
@@ -304,41 +253,22 @@ images:
         justification: "vulnerable_code_cannot_be_controlled_by_adversary"
         until: ""
         reviewed: "2026-12-20"
-      - finding: CVE-2026-109908
-        title: 'libfontenc: libfontenc File Parsing Validation Failure'
-        description: A heap buffer overflow in reading encoding files in X.Org libfontenc before 1.11.0 could be used by local attackers able to inject enc files to the X server could crash or escalate privileges.
+      - finding: CVE-2026-149235
+        title: 'nss: Race condition, use-after-free in the Libraries component in NSS'
+        description: Race condition, use-after-free in the Libraries component in NSS
         severity: HIGH
         packages:
-          - pkg:deb/debian/libfontenc1@1.1.8-1%2Bb2
+          - pkg:deb/debian/libnss3@3.110-1%2Bdeb13u5
         files: []
         fixed_in: []
-        impact: "a crafted font file could break font parsing in the X server's font loading."
-        risk: "none here. Only the X server's fonts use libfontenc1, and Xvfb never starts, as the tests run headless."
-        action: fix
+        impact: "a race in NSS could use freed memory, crashing the browser or running code."
+        risk: "none here. The browser only connects to the project's own test stack."
+        action: not-affected
         previous_action: ""
-        reason: "no fixed libfontenc is in Debian 13 yet. Playwright's --with-deps installs Xvfb and the X fonts, which pull in libfontenc1, for headed runs only; the tests run headless, so e2e.Dockerfile removes them after the install, which takes this package out of the image."
-        justification: ""
+        reason: "no fixed nss is in Debian 13 yet, so it can't be upgraded; the daily package upgrade picks it up. The browser loads NSS to handle certificates, but the tests only open the project's own test stack on the cluster's private network, so nobody outside can feed NSS a connection (input check)."
+        justification: "vulnerable_code_cannot_be_controlled_by_adversary"
         until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-137717
-        title: 'krb5: krb5: Denial of Service via KDC stack exhaustion'
-        description: In MIT krb5 (aka Kerberos 5) 1.10 through 1.22.x before 1.22.4, an unauthenticated attacker can crash the KDC by exhausting its stack, by using many padata elements in an AS-REQ.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2
-          - pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2
-          - pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2
-          - pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2
-        files: []
-        fixed_in: []
-        impact: "a crafted request could exhaust the Kerberos key server's stack and crash it."
-        risk: "none here. The krb5 libraries aren't in the image, as they leave with libcups2t64, which e2e.Dockerfile removes."
-        action: fix
-        previous_action: ""
-        reason: "no fixed krb5 is in Debian 13 yet. The krb5 libraries are in the image only because libcups2t64 needs them; e2e.Dockerfile removes libcups2t64 after the Playwright install, and the libraries go with it, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
+        reviewed: "2026-12-23"
       - finding: CVE-2026-119373
         title: 'sqlite: sqlite: Denial of service via heap-based buffer overflow in FTS5'
         description: SQLite before 3.54.0 built with FTS5 contains a heap buffer overflow in fts5MergeRowidLists() that undersizes the output buffer when merging detail=none prefix doclists. Attackers who can populate a detail=none FTS5 table with negative rowids and run a prefix MATCH query can write past the allocation, corrupting heap memory and crashing the process.
@@ -669,165 +599,29 @@ images:
         justification: "vulnerable_code_not_in_execute_path"
         until: ""
         reviewed: "2026-12-20"
-      - finding: CVE-2023-5574
-        title: 'xorg-x11-server: Use-after-free bug in DamageDestroy'
-        description: A use-after-free flaw was found in xorg-x11-server-Xvfb. This issue occurs in Xvfb with a very specific and legacy configuration (a multi-screen setup with multiple protocol screens, also known as Zaphod mode). If the pointer is warped from a screen 1 to a screen 0, a use-after-free issue may be triggered during shutdown or reset of the Xvfb server, allowing for possible escalation of privileges or denial of service.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "a use-after-free in the X server's Damage extension could crash it or run code."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-109092
-        title: 'xorg: X.Org Server XvShmPutImage Shared-Memory Bounds Overflow'
-        description: Incorrectly handled negative sizes when processing ProcXvShmPutImage requests in the X.Org xwayland before 24.1.15 and X Server before 21.1.26 could be used by local authenticated X clients to crash the X server or execute code.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "a crafted XvShmPutImage request could overflow shared memory bounds in the X server."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-109094
-        title: 'xorg: X.Org Server XRes QueryResourceBytes Swap Path Size Overflow'
-        description: A integer overflow that can lead to a buffer overrread in the XRes QueryResourceBytes Swap Path in the X.Org xwayland before 24.1.15 and X Server before 21.1.26 on 32bit systems could be used by authenticated clients to crash the X server.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "a crafted XRes request could overflow a size in the X server."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-109095
-        title: 'xorg: glamor: prevent overflow in Xv image size'
-        description: A integer overflow in glamor Xv Image Size handling in X.Org xwayland before 24.1.15 and X server before 21.1.26 could be used by authenticated clients to crash the X server or leak out data.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "a crafted Xv image size could overflow in the X server's glamor code."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-109096
-        title: 'xorg: X.Org Server XvPutImage Negative Image Size Length Bypass'
-        description: Incorrect handling of negative returns from ddQueryImageAttributes()  when processing XvPutImage requests in X.Org xwayland before 24.1.15 and X Server before 21.1.26 could be used by authenticated X clients to crash the X server.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "a negative image size in an XvPutImage request could bypass a length check in the X server."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-88812
-        title: 'xorg-x11-server: xwayland: xorg-x11-server: Arbitrary code execution via double-free in XKB geometry handling'
-        description: A double free in XKB SetGeometryin X.Org X Server before 21.1.25 and X Wayland before 24.1.14 could be used by attached clients to cause a crash or potentially code in the x server context.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "a double free in the X server's keyboard geometry handling could run code."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-93516
-        title: 'xorg-x11-server: xorg-x11-server: Arbitrary code execution via use-after-free in passive grab handling'
-        description: A use-after-free caused by lack of lifecycle management when adding / removing XInput master devices in X.org X Server before 21.1.25 and XWayland before 24.1.14 could be used by authenticated X Clients to crash the X server or potentially execute code in X server context.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "a use-after-free in the X server's passive grab handling could run code."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-93521
-        title: 'xorg-x11-server: xorg-x11-server: Privilege escalation via crafted RandR provider property requests'
-        description: |-
-          A buffer overflow in RandR
-          ChangeProviderProperty requests in X.Org X Server before 2.1.25 and XWayland before 24.4.14 could be used by authenticated X clients to crash or execute code within the X server context.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "crafted RandR provider property requests could raise a client's privileges in the X server."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
-      - finding: CVE-2026-93523
-        title: 'xorg-x11-server: xorg-x11-server: Out-of-bounds write via unvalidated modifier in ProcXIPassiveUngrabDevice'
-        description: A heap buffer overflow caused by a XIPassiveUngrabDevice request with an out-of-range modifier value in X.Org X Server before 21.1.15 and XWayland before 24.1.14 could be used by authenticated X clients to crash or potentially execute code in X server context.
-        severity: HIGH
-        packages:
-          - pkg:deb/debian/xserver-common@21.1.16-1.3%2Bdeb13u4
-          - pkg:deb/debian/xvfb@21.1.16-1.3%2Bdeb13u4
-        files: []
-        fixed_in: []
-        impact: "an unchecked modifier in a passive ungrab request could write out of bounds in the X server."
-        risk: "none here. Xvfb never starts, as the tests run headless."
-        action: fix
-        previous_action: ""
-        reason: "no fixed xorg-server is in Debian 13 yet. Playwright's --with-deps installs Xvfb for headed runs only; the tests run headless, so e2e.Dockerfile removes it after the install, which takes this package out of the image."
-        justification: ""
-        until: ""
-        reviewed: "2026-12-20"
   - image: fluent/fluent-bit
     version: 5.2.2
     chart: ""
     findings:
+      - finding: CVE-2026-146838
+        title: 'glibc: glibc: Arbitrary code execution via buffer overflow in character conversion routines'
+        description: |-
+          MB_CUR_MAX is incorrectly set to 1 for the CP1255 character set, due to which calling wcrtomb or wcsrtombs with an input encoded this charset in the GNU C Library version 2.0 to 2.44 may result in a buffer overflow when the output buffer is calculated using MB_CUR_MAX.
+
+          This character set is only used by the yi_US locale.  The CP1258 character set also has the same issue, but is not supported by any locale.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libc6@2.41-12%2Bdeb13u6
+        files: []
+        fixed_in: []
+        impact: "converting text to the CP1255 character set could overflow a buffer and run code."
+        risk: "none here. The image has no yi_US locale, the only one that uses CP1255."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed glibc is in Debian 13 yet. The flaw is only in converting text to CP1255, which only the yi_US locale uses. The image has no locales package, which is built from glibc too and would be flagged here, so Fluent Bit runs in the default locale and that code never runs."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-23"
       - finding: CVE-2026-12064
         title: 'curl: curl: SSH host verification bypass when using schemeless URLs with SFTP/SCP'
         description: |-
@@ -900,6 +694,44 @@ images:
         justification: vulnerable_code_not_present
         until: ""
         reviewed: "2026-12-19"
+      - finding: CVE-2026-144713
+        title: 'krb5: krb5: Unauthorized access via improper auth_to_local principal matching'
+        description: In MIT krb5 (aka Kerberos 5) 1.8 through 1.22.x before 1.22.4, an attacker with control of a Kerberos realm connected to the local realm can issue tickets whose clients improperly match rule-based auth_to_local configuration directives intended to match principals in other realms.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "a trusted outside Kerberos realm could log its users in as the wrong local account on a server that maps logins with auth_to_local rules."
+        risk: "none here. The log reader never uses Kerberos."
+        action: not-affected
+        previous_action: ""
+        reason: "no fixed krb5 is in Debian 13 yet. The flaw is in matching Kerberos logins to local accounts with auth_to_local rules. The log reader only takes syslog in, filters it and serves metrics, and Fluent Bit uses Kerberos only to log in to Kafka, which it isn't set up for, so that code never runs (reachability check)."
+        justification: "vulnerable_code_not_in_execute_path"
+        until: ""
+        reviewed: "2026-12-23"
+      - finding: CVE-2026-144715
+        title: 'krb5: Integer overflow and buffer overflow in kadmind via kadmin set-key requests'
+        description: A flaw was found in krb5. An authenticated remote attacker with key-setting administrative privileges can trigger an integer overflow leading to a memory buffer overflow in the Kerberos administration daemon (kadmind). Exploitation of this vulnerability may allow the attacker to execute arbitrary code or cause a denial of service on the server.
+        severity: HIGH
+        packages:
+          - pkg:deb/debian/libgssapi-krb5-2@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libk5crypto3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5-3@1.21.3-5%2Bdeb13u2
+          - pkg:deb/debian/libkrb5support0@1.21.3-5%2Bdeb13u2
+        files: []
+        fixed_in: []
+        impact: "an administrator allowed to set keys could overflow memory in the Kerberos admin server and run code."
+        risk: "none here. Only the Kerberos client libraries are in the image; no kadmind runs."
+        action: not-affected
+        previous_action: ""
+        reason: "the flaw is in kadmind, the Kerberos admin server, which is not in the image; Trivy flags the four client libraries because they are built from the same krb5 source package (code presence check)."
+        justification: "vulnerable_code_not_present"
+        until: ""
+        reviewed: "2026-12-23"
       - finding: CVE-2026-16742
         title: 'systemd: systemd-homed: Local privilege escalation via missing home-record signature verification'
         description: systemd-homed contains a local privilege escalation bug via arbitrary system group addition to a local, logged in, homed-managed user
