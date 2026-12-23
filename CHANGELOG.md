@@ -2,6 +2,13 @@
 
 Each release's changes, newest first. The pipeline adds a section for each release, built from the commit messages (see README.md, Commit messages).
 
+## release/1.0.51 (2026-12-23)
+
+### Other
+
+- Review the new glibc, nss and krb5 findings (chore)
+- Pin web version 1.0.51 (chore)
+
 ## release/1.0.50 (2026-12-22)
 
 ### Changed
